@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amr3d.odycash.core.*
+import com.amr3d.odycash.AppModel
 import com.amr3d.odycash.model.*
 import java.util.Locale
 
@@ -27,8 +28,8 @@ private val methodName = mapOf(Method.CASH to "كاش", Method.VODAFONE_CASH to 
 
 /** شاشة بيع السوبر ماركت: بحث بالباركود/الاسم، بلاطات، سلة بعروض تلقائية، وزن بالكيلو أو الجرام أو بالمبلغ، ودفع مقسّم وفكة. */
 @Composable
-fun SaleSuper(activity: BusinessType) {
-    val catalog = SampleCatalog.super_
+fun SaleSuper(activity: BusinessType, model: AppModel) {
+    val catalog = model.data.items.map { Product(Item(it.id, it.name, it.price), it.barcode, weighed = it.unit == "كيلو" || it.unit == "لتر", outOfStock = it.qtyMilli <= 0) }
     val engine = remember { PricingEngine(SampleCatalog.offers) }
     val cart = remember { mutableStateListOf<Line>() }
     val held = remember { mutableStateListOf<List<Line>>() }
@@ -100,7 +101,7 @@ fun SaleSuper(activity: BusinessType) {
     }
 
     weigh?.let { p -> WeightDialog(p, { weigh = null }) { addLine(p, it); weigh = null } }
-    if (paying) PayDialog(activity, totals.total, { paying = false }) { cart.clear(); paying = false }
+    if (paying) PayDialog(activity, totals.total, { paying = false }) { model.sell(cart.toList()); cart.clear(); paying = false }
     if (showHeld) AlertDialog({ showHeld = false }, confirmButton = { TextButton({ showHeld = false }) { Text("إغلاق") } }, title = { Text("الفواتير المعلّقة") }, text = {
         Column { if (held.isEmpty()) Text("مفيش فواتير معلّقة")
             held.toList().forEachIndexed { i, l -> OutlinedButton({ cart.clear(); cart.addAll(l); held.removeAt(i); showHeld = false }, Modifier.fillMaxWidth()) { Text("فاتورة ${i + 1} - ${l.size} صنف") } } } })

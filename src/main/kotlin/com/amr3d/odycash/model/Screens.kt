@@ -34,5 +34,5 @@ object Screens {
     )
     fun forActivity(id: String) = all.filter { it.only == null || id in it.only }
     /** الصفحات اللي اتبنت فعلًا. الباقي بيظهر "في الطريق". */
-    val built = setOf("super:sale")
+    fun isBuilt(activityId: String, screenId: String) = (screenId == "sale" && activityId == "super") || (screenId == "stock" && activityId != "gold")
 }

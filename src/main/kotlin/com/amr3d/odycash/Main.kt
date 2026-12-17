@@ -26,17 +26,17 @@ fun main() = application {
 
 @Composable
 fun App(dark: Boolean, onToggleTheme: () -> Unit) {
-    val store = remember { Store(File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "Odycash")) }
-    var loaded by remember { mutableStateOf(store.load()) }
-    val id = loaded.data.activityId
+    val model = remember {
+        val store = Store(File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "Odycash"))
+        AppModel(store, store.load())
+    }
+    val id = model.data.activityId
     if (id.isEmpty()) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("أهلاً بك في أودي كاش", style = MaterialTheme.typography.titleLarge)
-            if (loaded.restoredFromBackup) Text("اتسترجعت آخر نسخة سليمة من بياناتك.")
+            if (model.restored) Text("اتسترجعت آخر نسخة سليمة من بياناتك.")
             Text("اختار نوع نشاطك:")
-            Activities.all.forEach { a -> Button({ val d = loaded.data.copy(activityId = a.id); store.save(d).onSuccess { loaded = loaded.copy(data = d) } }) { Text(a.nameAr) } }
+            Activities.all.forEach { a -> Button({ model.chooseActivity(a.id) }) { Text(a.nameAr) } }
         }
-    } else Shell(Activities.byId(id), dark, onToggleTheme) {
-        val d = loaded.data.copy(activityId = ""); store.save(d).onSuccess { loaded = loaded.copy(data = d) }
-    }
+    } else Shell(Activities.byId(id), model, dark, onToggleTheme) { model.update { it.copy(activityId = "") } }
 }

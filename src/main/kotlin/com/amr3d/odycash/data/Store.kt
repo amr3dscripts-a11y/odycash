@@ -11,7 +11,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 
 @Serializable
-data class AppData(val schema: Int = 1, val shopName: String = "", val activityId: String = "")
+data class AppData(val schema: Int = 1, val shopName: String = "", val activityId: String = "", val items: List<com.amr3d.odycash.model.StockItem> = emptyList())
 
 data class Loaded(val data: AppData, val restoredFromBackup: Boolean)
 
