@@ -1,15 +1,15 @@
 package com.amr3d.odycash.model
 
 /** سجل الصفحات كلها (من المشروع القديم + المواصفات). الحضور اتشال. `only` = الأنشطة اللي بتظهر فيها، null = كلهم. */
-data class Group(val id: String, val title: String, val icon: String)
+data class NavGroup(val id: String, val title: String, val icon: String)
 data class Screen(val id: String, val title: String, val group: String, val only: Set<String>? = null)
 
 object Screens {
     val groups = listOf(
-        Group("summary", "الملخص", "▦"), Group("sale", "البيع", "🧾"), Group("stock", "المخزون", "📦"),
-        Group("supply", "التوريد", "🚚"), Group("money", "الفلوس", "💵"), Group("team", "الفريق", "👥"),
+        NavGroup("summary", "الملخص", "▦"), NavGroup("sale", "البيع", "🧾"), NavGroup("stock", "المخزون", "📦"),
+        NavGroup("supply", "التوريد", "🚚"), NavGroup("money", "الفلوس", "💵"), NavGroup("team", "الفريق", "👥"),
     )
-    val settingsGroup = Group("settings", "الإعدادات", "⚙")
+    val settingsGroup = NavGroup("settings", "الإعدادات", "⚙")
     val all = listOf(
         Screen("summary", "ملخص المدير", "summary"), Screen("day", "آخر اليوم", "summary"),
         Screen("reports", "التقارير", "summary"), Screen("exceptions", "الاستثناءات", "summary"),

@@ -57,7 +57,7 @@ private fun Rail(selected: String, onPick: (String) -> Unit) {
 }
 
 @Composable
-private fun RailItem(g: Group, on: Boolean, onPick: (String) -> Unit) {
+private fun RailItem(g: NavGroup, on: Boolean, onPick: (String) -> Unit) {
     val bg = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
     val fg = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.width(76.dp).background(bg, RoundedCornerShape(18.dp)).clickable { onPick(g.id) }.padding(vertical = 10.dp),
