@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amr3d.odycash.AppModel
 import com.amr3d.odycash.core.Money
+import com.amr3d.odycash.core.StockValues
 import com.amr3d.odycash.model.*
 
 /** شاشة المخزون: بحث، رصيد بالعلبة والقطعة، تنبيهات، إضافة وتعديل ومسح صنف. المخزن بيظهر لو متفعّل. */
@@ -29,6 +30,20 @@ fun StockScreen(activity: BusinessType, model: AppModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(q, { q = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("ابحث بالاسم أو الباركود") })
             Button({ creating = true }) { Text("+ صنف جديد") }
+        }
+        val sv = StockValues.of(model.data.items)
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) { Text("قيمة البضاعة (سعر الشراء)", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(Money.fmt(sv.cost), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    if (wh) Text("المحل ${Money.fmt(sv.shopCost)} - المخزن ${Money.fmt(sv.warehouseCost)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Column(Modifier.weight(1f)) { Text("لو بعتها كلها (سعر البيع)", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(Money.fmt(sv.sale), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    if (wh) Text("المحل ${Money.fmt(sv.shopSale)} - المخزن ${Money.fmt(sv.warehouseSale)}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Column(Modifier.weight(1f)) { Text("الربح المتوقع", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(Money.fmt(sv.profit), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
+            }
         }
         Text("${model.data.items.size} صنف" + model.data.items.count { it.qtyMilli <= 0 }.let { if (it > 0) " - $it خلصوا" else "" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
