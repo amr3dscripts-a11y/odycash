@@ -1,7 +1,11 @@
 package com.amr3d.odycash.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -39,10 +43,21 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     var showHeld by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     val totals = engine.price(cart.toList())
+    var sel by remember { mutableStateOf<String?>(null) }
+    var searchFocus by remember { mutableStateOf(false) }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    fun move(d: Int): Boolean { val l = totals.lines; if (l.isEmpty()) return false
+        val i = l.indexOfFirst { it.line.item.id == sel }
+        sel = l[if (i < 0) (if (d > 0) 0 else l.lastIndex) else (i + d).coerceIn(0, l.lastIndex)].line.item.id; return true }
+    fun bump(d: Long): Boolean { val id = sel ?: return false; val i = cart.indexOfFirst { it.item.id == id }; if (i < 0) return false
+        val w = catalog.firstOrNull { it.item.id == id }?.weighed == true; val q = cart[i].qtyMilli + d * (if (w) 250 else 1000)
+        if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q); return true }
 
     fun addLine(p: Product, q: Long) {
         val i = cart.indexOfFirst { it.item.id == p.item.id }
         if (i >= 0) cart[i] = cart[i].copy(qtyMilli = cart[i].qtyMilli + q) else cart.add(Line(p.item, q))
+        sel = p.item.id
     }
     fun pick(p: Product) { if (p.outOfStock) { note = "${p.item.name} خلص"; return }; note = ""; if (p.weighed) weigh = p else addLine(p, 1000) }
     fun scan() {
@@ -51,9 +66,19 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         if (p != null) pick(p) else note = "مفيش صنف بالباركود أو الاسم ده"
     }
 
-    Row(Modifier.fillMaxSize().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    Row(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
+        if (e.type != KeyEventType.KeyDown || (searchFocus && query.isNotEmpty())) false
+        else when (e.key) {
+            Key.DirectionDown -> move(1)
+            Key.DirectionUp -> move(-1)
+            Key.Delete -> { val id = sel; if (id != null) { cart.removeAll { it.item.id == id }; sel = null; true } else false }
+            Key.Plus, Key.Equals, Key.NumPadAdd -> bump(1)
+            Key.Minus, Key.NumPadSubtract -> bump(-1)
+            else -> false
+        }
+    }.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().onPreviewKeyEvent {
+            OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().focusRequester(fr).onFocusChanged { searchFocus = it.isFocused }.onPreviewKeyEvent {
                 if (it.key == Key.Enter && it.type == KeyEventType.KeyDown) { scan(); true } else false },
                 singleLine = true, textStyle = TextStyle(fontSize = 22.sp), placeholder = { Text("امسح الباركود أو اكتب الاسم ثم Enter (جرّب 6223)") })
             if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.error)
@@ -79,7 +104,8 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
                         val id = pl.line.item.id
                         val weighed = catalog.firstOrNull { it.item.id == id }?.weighed == true
                         fun setQty(q: Long) { val i = cart.indexOfFirst { it.item.id == id }; if (i >= 0) { if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q) } }
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(Modifier.fillMaxWidth().background(if (sel == id) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(10.dp))
+                            .clickable { sel = id; runCatching { fr.requestFocus() } }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(pl.line.item.name, fontWeight = FontWeight.Bold)
