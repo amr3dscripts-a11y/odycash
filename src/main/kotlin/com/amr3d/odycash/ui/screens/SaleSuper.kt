@@ -54,17 +54,24 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     var searchFocus by remember { mutableStateOf(false) }
     val fr = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    /** الفاتورة ما تعدّيش الرصيد: بنقف عند المتاح ونقول كام. */
+    fun limit(id: String, q: Long): Long {
+        val st = model.data.items.firstOrNull { x -> x.id == id } ?: return q
+        if (q <= st.qtyMilli) return q
+        note = "المتاح من ${st.name}: ${Inv.fmtQty(st.unit, st.qtyMilli)} بس"
+        return st.qtyMilli
+    }
     fun move(d: Int): Boolean { val l = totals.lines; if (l.isEmpty()) return false
         val i = l.indexOfFirst { it.line.item.id == sel }
         sel = l[if (i < 0) (if (d > 0) 0 else l.lastIndex) else (i + d).coerceIn(0, l.lastIndex)].line.item.id; return true }
-    fun setQty(id: String, q: Long) { val i = cart.indexOfFirst { it.item.id == id }; if (i >= 0) { if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q) } }
+    fun setQty(id: String, q0: Long) { val i = cart.indexOfFirst { it.item.id == id }; if (i >= 0) { val q = limit(id, q0); if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q) } }
     fun bump(d: Long): Boolean { val id = sel ?: return false; val i = cart.indexOfFirst { it.item.id == id }; if (i < 0) return false
-        val w = catalog.firstOrNull { it.item.id == id }?.weighed == true; val q = cart[i].qtyMilli + d * (if (w) 250 else 1000)
+        val w = catalog.firstOrNull { it.item.id == id }?.weighed == true; val q = limit(id, cart[i].qtyMilli + d * (if (w) 250 else 1000))
         if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q); return true }
 
     fun addLine(p: Product, q: Long) {
         val i = cart.indexOfFirst { it.item.id == p.item.id }
-        if (i >= 0) cart[i] = cart[i].copy(qtyMilli = cart[i].qtyMilli + q) else cart.add(Line(p.item, q))
+        if (i >= 0) cart[i] = cart[i].copy(qtyMilli = limit(p.item.id, cart[i].qtyMilli + q)) else cart.add(Line(p.item, limit(p.item.id, q)))
         sel = p.item.id
     }
     fun pick(p: Product) { if (p.outOfStock) { note = "${p.item.name} خلص"; return }; note = ""; if (p.weighed) weigh = p else addLine(p, 1000) }
@@ -118,7 +125,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
                         LazyColumn(Modifier.weight(1f), state = listState) {
                             items(totals.lines, key = { it.line.item.id }) { pl ->
                                 val id = pl.line.item.id
-                                CartLine(pl, catalog.firstOrNull { it.item.id == id }?.weighed == true, sel == id, level,
+                                CartLine(pl, catalog.firstOrNull { it.item.id == id }?.weighed == true, sel == id, level, model.data.items.firstOrNull { it.id == id }?.qtyMilli ?: Long.MAX_VALUE,
                                     { sel = id; runCatching { fr.requestFocus() } }, { setQty(id, it) }, { cart.removeAll { c -> c.item.id == id } })
                                 HorizontalDivider()
                             }
@@ -189,14 +196,14 @@ private fun PayDialog(a: BusinessType, due: Long, onDismiss: () -> Unit, onDone:
 
 /** سطر الفاتورة بيصغّر تدريجيًا كل ما الأصناف تكتر: 2 = كبير، 1 = متوسط، 0 = مضغوط (سطر واحد). */
 @Composable
-private fun CartLine(pl: PricedLine, weighed: Boolean, selected: Boolean, level: Int, onSelect: () -> Unit, onQty: (Long) -> Unit, onRemove: () -> Unit) {
+private fun CartLine(pl: PricedLine, weighed: Boolean, selected: Boolean, level: Int, maxQty: Long, onSelect: () -> Unit, onQty: (Long) -> Unit, onRemove: () -> Unit) {
     val nameSp = when (level) { 2 -> 22.sp; 1 -> 18.sp; else -> 16.sp }
     val btn = when (level) { 2 -> 34.dp; 1 -> 30.dp; else -> 26.dp }
     val q = pl.line.qtyMilli
     val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else androidx.compose.ui.graphics.Color.Transparent
     val title = pl.line.item.name + if (pl.offerPct > 0) " • عرض ${pl.offerPct}٪" else ""
     val controls: @Composable () -> Unit = {
-        if (weighed) WeightField(q, pl.line.item.id, onQty)
+        if (weighed) WeightField(q, pl.line.item.id, maxQty, onQty)
         else Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             QtyBtn("−", btn) { onQty(q - 1000) }
             Text("${q / 1000}", fontWeight = FontWeight.Bold, fontSize = nameSp)
@@ -226,11 +233,14 @@ private fun QtyBtn(label: String, size: androidx.compose.ui.unit.Dp, onClick: ()
 
 /** صنف بالوزن: خانة بتتعدّل مباشرة، بالكيلو أو الجرام. */
 @Composable
-private fun WeightField(qtyMilli: Long, id: String, onChange: (Long) -> Unit) {
+private fun WeightField(qtyMilli: Long, id: String, maxQty: Long, onChange: (Long) -> Unit) {
     var grams by remember(id) { mutableStateOf(false) }
     var t by remember(id, grams) { mutableStateOf(if (grams) qtyMilli.toString() else java.math.BigDecimal(qtyMilli).movePointLeft(3).stripTrailingZeros().toPlainString()) }
     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        BasicTextField(t, { v -> t = v; val n = v.replace(',', '.').toDoubleOrNull(); if (n != null && n > 0) onChange(if (grams) Math.round(n) else Math.round(n * 1000)) },
+        BasicTextField(t, { v -> t = v; val n = v.replace(',', '.').toDoubleOrNull()
+                if (n != null && n > 0) { val raw = if (grams) Math.round(n) else Math.round(n * 1000)
+                    if (raw > maxQty) t = if (grams) maxQty.toString() else java.math.BigDecimal(maxQty).movePointLeft(3).stripTrailingZeros().toPlainString()
+                    onChange(raw) } },
             Modifier.width(78.dp).border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(8.dp)).padding(8.dp),
             singleLine = true, textStyle = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
         TextButton({ grams = !grams }, contentPadding = PaddingValues(6.dp, 0.dp)) { Text(if (grams) "جرام" else "كيلو", fontSize = 14.sp) }
