@@ -12,22 +12,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amr3d.odycash.AppModel
 
-/** الإعدادات: كل قرار بيرجع للمحل بيتحط هنا كمفتاح. */
+/** الإعدادات: كل قرار بيرجع للمحل بيتحط هنا كمفتاح. نفس أسئلة الإعداد السريع. */
 @Composable
 fun SettingsScreen(model: AppModel) {
+    val d = model.data
+    @Composable fun row(title: String, help: String, on: Boolean, change: (Boolean) -> Unit) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(title, fontSize = 18.sp); Text(help, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            Switch(on, change)
+        }
+    }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("الإعدادات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("سياسة البيع", fontWeight = FontWeight.Bold)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("السماح بالبيع قبل دخول الرصيد", fontSize = 18.sp)
-                        Text("مقفول: الفاتورة بتقف عند المتاح. مفتوح: تبيع حتى لو الرصيد ٠، والعجز بيظهر في المخزون وبيتسجّل.",
-                            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(model.data.allowSellBelowStock, { v -> model.update { it.copy(allowSellBelowStock = v) } })
-                }
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Text("محلك", fontWeight = FontWeight.Bold)
+                row("عندي مخزن منفصل عن المحل", "بيظهر رصيد المخزن والنقل بينه وبين المحل، واختيار مكان الصنف في الاستلام.", d.features.warehouse) { v -> model.setFeatures(d.features.copy(warehouse = v)) }
+                row("بيع الأصناف بالآجل لعملاء معروفين", "بتظهر شاشة العملاء والآجل.", d.features.credit) { v -> model.setFeatures(d.features.copy(credit = v)) }
+                row("السماح بالبيع قبل دخول الرصيد", "مقفول: الفاتورة بتقف عند المتاح. مفتوح: تبيع حتى لو الرصيد ٠، والعجز بيظهر في المخزون وبيتسجّل.", d.allowSellBelowStock) { v -> model.update { it.copy(allowSellBelowStock = v) } }
             }
         }
     }

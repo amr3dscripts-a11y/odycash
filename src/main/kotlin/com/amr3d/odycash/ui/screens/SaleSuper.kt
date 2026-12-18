@@ -40,12 +40,13 @@ private val methodName = mapOf(Method.CASH to "كاش", Method.VODAFONE_CASH to 
 /** شاشة بيع السوبر ماركت: بحث بالباركود/الاسم، بلاطات، سلة بعروض تلقائية، وزن بالكيلو أو الجرام أو بالمبلغ، ودفع مقسّم وفكة. */
 @Composable
 fun SaleSuper(activity: BusinessType, model: AppModel) {
-    val catalog = model.data.items.map { Product(Item(it.id, it.name, it.price), it.barcode, weighed = it.unit == "كيلو" || it.unit == "لتر", outOfStock = it.qtyMilli <= 0 && !model.data.allowSellBelowStock) }
+    val catalog = model.data.items.map { Product(Item(it.id, it.name, it.price), it.barcode, weighed = it.unit == "كيلو" || it.unit == "لتر", outOfStock = it.qtyMilli <= 0 && !model.data.allowSellBelowStock, boxQty = it.boxQty, boxPrice = it.boxPrice) }
     val engine = remember { PricingEngine(SampleCatalog.offers) }
     val cart = remember { mutableStateListOf<Line>() }
     val held = remember { mutableStateListOf<List<Line>>() }
     var query by remember { mutableStateOf("") }
     var weigh by remember { mutableStateOf<Product?>(null) }
+    var boxFor by remember { mutableStateOf<Product?>(null) }
     var paying by remember { mutableStateOf(false) }
     var showHeld by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
@@ -57,10 +58,12 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     /** الفاتورة ما تعدّيش الرصيد: بنقف عند المتاح ونقول كام. */
     fun limit(id: String, q: Long): Long {
         if (model.data.allowSellBelowStock) return q
-        val st = model.data.items.firstOrNull { x -> x.id == id } ?: return q
-        if (q <= st.qtyMilli) return q
-        note = "المتاح من ${st.name}: ${Inv.fmtQty(st.unit, st.qtyMilli)} بس"
-        return st.qtyMilli
+        val box = id.endsWith("#box")
+        val st = model.data.items.firstOrNull { x -> x.id == id.substringBefore("#box") } ?: return q
+        val f = if (box) st.boxQty.coerceAtLeast(1) else 1
+        if (q * f <= st.qtyMilli) return q
+        note = "المتاح من ${st.name}: ${Inv.fmtShop(st, st.qtyMilli)} بس"
+        return if (box) (st.qtyMilli / f / 1000) * 1000 else st.qtyMilli
     }
     fun move(d: Int): Boolean { val l = totals.lines; if (l.isEmpty()) return false
         val i = l.indexOfFirst { it.line.item.id == sel }
@@ -75,7 +78,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         if (i >= 0) cart[i] = cart[i].copy(qtyMilli = limit(p.item.id, cart[i].qtyMilli + q)) else cart.add(Line(p.item, limit(p.item.id, q)))
         sel = p.item.id
     }
-    fun pick(p: Product) { if (p.outOfStock) { note = "${p.item.name} خلص"; return }; note = ""; if (p.weighed) weigh = p else addLine(p, 1000) }
+    fun pick(p: Product) { if (p.outOfStock) { note = "${p.item.name} خلص"; return }; note = ""; if (p.weighed) weigh = p else if (p.boxQty > 1) boxFor = p else addLine(p, 1000) }
     fun scan() {
         val q = query.trim(); query = ""
         val p = catalog.firstOrNull { it.barcode == q } ?: catalog.firstOrNull { q.isNotEmpty() && it.item.name.contains(q) }
@@ -148,6 +151,10 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     }
     }
 
+    boxFor?.let { p -> AlertDialog({ boxFor = null }, title = { Text(p.item.name) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({ addLine(p, 1000); boxFor = null }, Modifier.fillMaxWidth()) { Text("قطعة - ${Money.fmt(p.item.price)}") }
+        Button({ addLine(p.copy(item = Item(p.item.id + "#box", p.item.name + " (علبة ${p.boxQty})", p.boxPrice)), 1000); boxFor = null }, Modifier.fillMaxWidth()) { Text("علبة ${p.boxQty} قطعة - ${Money.fmt(p.boxPrice)}") } } },
+        confirmButton = {}, dismissButton = { TextButton({ boxFor = null }) { Text("إلغاء") } }) }
     weigh?.let { p -> WeightDialog(p, { weigh = null }) { addLine(p, it); weigh = null } }
     if (paying) PayDialog(activity, totals.total, { paying = false }) { model.sell(cart.toList()); cart.clear(); paying = false }
     if (showHeld) AlertDialog({ showHeld = false }, confirmButton = { TextButton({ showHeld = false }) { Text("إغلاق") } }, title = { Text("الفواتير المعلّقة") }, text = {

@@ -16,13 +16,14 @@ import com.amr3d.odycash.AppModel
 import com.amr3d.odycash.core.Money
 import com.amr3d.odycash.model.*
 
-/** شاشة المخزون: بحث، قايمة بالرصيد والتنبيهات، إضافة وتعديل ومسح صنف. الوحدة لازم تكون من وحدات النشاط. */
+/** شاشة المخزون: بحث، رصيد بالعلبة والقطعة، تنبيهات، إضافة وتعديل ومسح صنف. المخزن بيظهر لو متفعّل. */
 @Composable
 fun StockScreen(activity: BusinessType, model: AppModel) {
     var q by remember { mutableStateOf("") }
     var form by remember { mutableStateOf<StockItem?>(null) }
     var creating by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<StockItem?>(null) }
+    val wh = model.data.features.warehouse
     val list = model.data.items.filter { q.isBlank() || it.name.contains(q.trim()) || it.barcode == q.trim() }
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -32,7 +33,9 @@ fun StockScreen(activity: BusinessType, model: AppModel) {
         Text("${model.data.items.size} صنف" + model.data.items.count { it.qtyMilli <= 0 }.let { if (it > 0) " - $it خلصوا" else "" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column(Modifier.padding(12.dp)) {
-                Row(Modifier.padding(8.dp)) { listOf("الصنف" to 3f, "المجموعة" to 2f, "الباركود" to 2f, "الرصيد" to 2f, "سعر البيع" to 2f, "" to 2.2f).forEach { (t, w) -> Text(t, Modifier.weight(w), fontWeight = FontWeight.Bold, fontSize = 14.sp) } }
+                val heads = listOf("الصنف" to 3f, "المجموعة" to 2f, "الباركود" to 2f, (if (wh) "رصيد المحل" else "الرصيد") to 2.4f) +
+                    (if (wh) listOf("رصيد المخزن" to 2.4f) else emptyList()) + listOf("سعر البيع" to 2f, "" to 2.2f)
+                Row(Modifier.padding(8.dp)) { heads.forEach { (t, w) -> Text(t, Modifier.weight(w), fontWeight = FontWeight.Bold, fontSize = 14.sp) } }
                 HorizontalDivider()
                 if (list.isEmpty()) Text(if (model.data.items.isEmpty()) "مفيش أصناف لسه. دوس + صنف جديد." else "مفيش نتيجة.", Modifier.padding(16.dp))
                 LazyColumn { items(list, key = { it.id }) { i ->
@@ -40,9 +43,10 @@ fun StockScreen(activity: BusinessType, model: AppModel) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(i.name, Modifier.weight(3f), fontWeight = FontWeight.Bold)
                         Text(i.group, Modifier.weight(2f)); Text(i.barcode, Modifier.weight(2f))
-                        Text(if (i.qtyMilli < 0) "ناقص " + Inv.fmtQty(i.unit, -i.qtyMilli) else if (out) "خلص" else Inv.fmtQty(i.unit, i.qtyMilli) + if (low) " (قرب يخلص)" else "", Modifier.weight(2f),
+                        Text(if (i.qtyMilli < 0) "ناقص " + Inv.fmtShop(i, -i.qtyMilli) else if (out) "خلص" else Inv.fmtShop(i, i.qtyMilli) + if (low) " (قرب يخلص)" else "", Modifier.weight(2.4f),
                             color = if (out) MaterialTheme.colorScheme.error else if (low) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-                        Text(Money.fmt(i.price), Modifier.weight(2f))
+                        if (wh) Text(Inv.fmtShop(i, i.warehouseMilli), Modifier.weight(2.4f))
+                        Text(Money.fmt(i.price) + if (i.boxQty > 1) " (علبة ${Money.fmt(i.boxPrice)})" else "", Modifier.weight(2f))
                         Row(Modifier.weight(2.2f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             OutlinedButton({ form = i }, contentPadding = PaddingValues(8.dp, 2.dp)) { Text("تعديل", fontSize = 13.sp) }
                             TextButton({ deleting = i }) { Text("مسح", fontSize = 13.sp) }
@@ -70,20 +74,28 @@ private fun ItemDialog(old: StockItem?, activity: BusinessType, model: AppModel,
     var price by remember { mutableStateOf(old?.let { Inv.text(it.price, 2) } ?: "") }
     var qty by remember { mutableStateOf(old?.let { Inv.text(it.qtyMilli, 3) } ?: "") }
     var min by remember { mutableStateOf(old?.let { Inv.text(it.minMilli, 3) } ?: "") }
+    var boxQ by remember { mutableStateOf(old?.boxQty?.takeIf { it > 0 }?.toString() ?: "") }
+    var boxP by remember { mutableStateOf(old?.boxPrice?.takeIf { it > 0 }?.let { Inv.text(it, 2) } ?: "") }
     var err by remember { mutableStateOf("") }
     fun save() {
         val p = Inv.parse(price, 2); val c = if (cost.isBlank()) 0L else Inv.parse(cost, 2)
         val qm = if (qty.isBlank()) 0L else Inv.parse(qty, 3); val mm = if (min.isBlank()) 0L else Inv.parse(min, 3)
+        val bq = if (boxQ.isBlank()) 0 else boxQ.trim().toIntOrNull(); val bp = if (boxP.isBlank()) 0L else Inv.parse(boxP, 2)
         val bc = barcode.trim()
         err = when {
             name.isBlank() -> "اكتب اسم الصنف"
             p == null || p <= 0 -> "اكتب سعر بيع صحيح"
             c == null || qm == null || mm == null || qm < 0 || mm < 0 -> "في رقم مش صحيح"
+            bq == null || bq < 0 || bq == 1 -> "عدد القطع في العلبة لازم يكون ٢ أو أكتر"
+            bq > 1 && (unit != "قطعة" || bp == null || bp <= 0) -> "العلبة للأصناف بالقطعة، واكتب سعر بيع العلبة"
             bc.isNotEmpty() && model.data.items.any { it.barcode == bc && it.id != old?.id } -> "الباركود ده مستخدم لصنف تاني"
             else -> ""
         }
         if (err.isNotEmpty()) return
-        val item = StockItem(old?.id ?: "i${System.currentTimeMillis()}", name.trim(), group.trim(), unit, bc, c!!, p!!, qm!!, mm!!)
+        val base = old ?: StockItem("i${System.currentTimeMillis()}", "")
+        val layers = if (old == null && qm!! > 0 && c!! > 0) listOf(CostLayer(System.currentTimeMillis(), qm, c * qm / 1000)) else base.layers
+        val item = base.copy(name = name.trim(), group = group.trim(), unit = unit, barcode = bc, cost = c!!, price = p!!, qtyMilli = qm!!, minMilli = mm!!,
+            boxQty = bq!!, boxPrice = if (bq > 1) bp!! else 0, layers = layers)
         if (model.update { s -> s.copy(items = if (old == null) s.items + item else s.items.map { if (it.id == old.id) item else it }) }) onClose()
     }
     AlertDialog(onClose, title = { Text(if (old == null) "صنف جديد" else "تعديل ${old.name}") }, text = {
@@ -97,6 +109,9 @@ private fun ItemDialog(old: StockItem?, activity: BusinessType, model: AppModel,
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(cost, { cost = it }, Modifier.weight(1f), label = { Text("سعر الشراء") }, singleLine = true)
                 OutlinedTextField(price, { price = it }, Modifier.weight(1f), label = { Text("سعر البيع") }, singleLine = true) }
+            if (unit == "قطعة") Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(boxQ, { boxQ = it }, Modifier.weight(1f), label = { Text("قطع في العلبة (اختياري)") }, singleLine = true)
+                OutlinedTextField(boxP, { boxP = it }, Modifier.weight(1f), label = { Text("سعر بيع العلبة") }, singleLine = true) }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text("الرصيد ($unit)") }, singleLine = true)
                 OutlinedTextField(min, { min = it }, Modifier.weight(1f), label = { Text("حد التنبيه") }, singleLine = true) }

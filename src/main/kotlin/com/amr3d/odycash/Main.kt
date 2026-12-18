@@ -39,5 +39,6 @@ fun App(dark: Boolean, onToggleTheme: () -> Unit) {
             Text("اختار نوع نشاطك:")
             Activities.all.forEach { a -> Button({ model.chooseActivity(a.id) }) { Text(a.nameAr) } }
         }
-    } else Shell(Activities.byId(id), model, dark, onToggleTheme) { model.update { it.copy(activityId = "") } }
+    } else if (!model.data.setupDone) com.amr3d.odycash.ui.SetupWizard(model, Activities.byId(id))
+    else Shell(Activities.byId(id), model, dark, onToggleTheme) { model.update { it.copy(activityId = "") } }
 }

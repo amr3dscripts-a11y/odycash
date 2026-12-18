@@ -32,7 +32,7 @@ private fun iconFor(id: String): ImageVector = when (id) {
 /** الهيكل: شريط جانبي (على اليمين لأن الاتجاه RTL) + شريط علوي + تبويبات الصفحات + المحتوى. */
 @Composable
 fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit) {
-    val screens = remember(activity.id) { Screens.forActivity(activity.id) }
+    val screens = remember(activity.id, model.data.features) { Screens.forActivity(activity.id, model.data.features) }
     var groupId by remember { mutableStateOf("sale") }
     var screenId by remember(activity.id) { mutableStateOf(screens.first { it.group == "sale" }.id) }
     val groupScreens = screens.filter { it.group == groupId }
@@ -53,6 +53,9 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "sale" -> SaleSuper(activity, model)
                     "stock" -> StockScreen(activity, model)
                     "settings" -> com.amr3d.odycash.ui.screens.SettingsScreen(model)
+                    "receive" -> com.amr3d.odycash.ui.screens.ReceiveScreen(activity, model)
+                    "suppliers" -> com.amr3d.odycash.ui.screens.SuppliersScreen(model)
+                    "transfer" -> com.amr3d.odycash.ui.screens.TransferScreen(model)
                     else -> Placeholder(current)
                 } else Placeholder(current)
             }

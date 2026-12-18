@@ -3,7 +3,7 @@ package com.amr3d.odycash.model
 import com.amr3d.odycash.core.Item
 import com.amr3d.odycash.core.OfferRule
 
-data class Product(val item: Item, val barcode: String, val weighed: Boolean = false, val outOfStock: Boolean = false, val note: String = "")
+data class Product(val item: Item, val barcode: String, val weighed: Boolean = false, val outOfStock: Boolean = false, val note: String = "", val boxQty: Int = 0, val boxPrice: Long = 0)
 
 /** بيانات تجريبية لحد ما شاشة المخزون تتبني. */
 object SampleCatalog {
