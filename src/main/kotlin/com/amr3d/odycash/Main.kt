@@ -17,9 +17,10 @@ import java.io.File
 
 fun main() = application {
     Window(onCloseRequest = ::exitApplication, title = "أودي كاش") {
+        LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(640, 480) }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             var dark by remember { mutableStateOf(true) }
-            OdyTheme(dark) { Surface(Modifier.fillMaxSize()) { App(dark) { dark = !dark } } }
+            OdyTheme(dark) { Surface(Modifier.fillMaxSize()) { com.amr3d.odycash.ui.ResponsiveScale { App(dark) { dark = !dark } } } }
         }
     }
 }

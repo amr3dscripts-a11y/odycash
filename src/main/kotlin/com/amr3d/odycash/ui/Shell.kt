@@ -38,10 +38,12 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
     val groupScreens = screens.filter { it.group == groupId }
     val current = screens.firstOrNull { it.id == screenId && it.group == groupId } ?: groupScreens.first()
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val narrow = maxWidth < 800.dp
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        Rail(groupId, dark) { g -> groupId = g; screenId = screens.first { it.group == g }.id }
+        Rail(groupId, dark, narrow) { g -> groupId = g; screenId = screens.first { it.group == g }.id }
         Column(Modifier.weight(1f)) {
-            TopBar(activity, dark, onToggleTheme, onChangeActivity)
+            TopBar(activity, dark, narrow, onToggleTheme, onChangeActivity)
             model.error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
             if (groupScreens.size > 1) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 groupScreens.forEach { s -> FilterChip(selected = s.id == current.id, onClick = { screenId = s.id }, label = { Text(s.title) }) }
@@ -55,39 +57,40 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
             }
         }
     }
-}
-
-@Composable
-private fun Rail(selected: String, dark: Boolean, onPick: (String) -> Unit) {
-    Column(Modifier.width(92.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(vertical = 14.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Image(painterResource(if (dark) "brand/ody_mark_dark.png" else "brand/ody_mark.png"), null, Modifier.size(48.dp))
-        Spacer(Modifier.height(8.dp))
-        Screens.groups.forEach { RailItem(it, it.id == selected, onPick) }
-        Spacer(Modifier.weight(1f))
-        RailItem(Screens.settingsGroup, selected == "settings", onPick)
     }
 }
 
 @Composable
-private fun RailItem(g: NavGroup, on: Boolean, onPick: (String) -> Unit) {
+private fun Rail(selected: String, dark: Boolean, narrow: Boolean, onPick: (String) -> Unit) {
+    Column(Modifier.width(if (narrow) 64.dp else 92.dp).fillMaxHeight().background(MaterialTheme.colorScheme.surface).padding(vertical = 14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Image(painterResource(if (dark) "brand/ody_mark_dark.png" else "brand/ody_mark.png"), null, Modifier.size(if (narrow) 36.dp else 48.dp))
+        Spacer(Modifier.height(8.dp))
+        Screens.groups.forEach { RailItem(it, it.id == selected, narrow, onPick) }
+        Spacer(Modifier.weight(1f))
+        RailItem(Screens.settingsGroup, selected == "settings", narrow, onPick)
+    }
+}
+
+@Composable
+private fun RailItem(g: NavGroup, on: Boolean, narrow: Boolean, onPick: (String) -> Unit) {
     val bg = if (on) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
     val fg = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-    Column(Modifier.width(76.dp).background(bg, RoundedCornerShape(18.dp)).clickable { onPick(g.id) }.padding(vertical = 10.dp),
+    Column(Modifier.width(if (narrow) 52.dp else 76.dp).background(bg, RoundedCornerShape(18.dp)).clickable { onPick(g.id) }.padding(vertical = 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(iconFor(g.id), null, Modifier.size(26.dp), tint = fg)
-        Text(g.title, fontSize = 13.sp, color = fg, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
+        if (!narrow) Text(g.title, fontSize = 13.sp, color = fg, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
     }
 }
 
 @Composable
-private fun TopBar(activity: BusinessType, dark: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit) {
+private fun TopBar(activity: BusinessType, dark: Boolean, narrow: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text("محل التجربة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(activity.nameAr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Pill("وردية مفتوحة"); Pill("أحمد (كاشير)")
+        if (!narrow) { Pill("وردية مفتوحة"); Pill("أحمد (كاشير)") }
         OutlinedButton(onClick = onToggleTheme) { Text(if (dark) "فاتح" else "غامق") }
         OutlinedButton(onClick = onChangeActivity) { Text("تغيير النشاط") }
     }

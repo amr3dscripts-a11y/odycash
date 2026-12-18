@@ -74,6 +74,8 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         if (p != null) pick(p) else note = "مفيش صنف بالباركود أو الاسم ده"
     }
 
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+    val cartW = (maxWidth * 0.34f).coerceIn(280.dp, 440.dp)
     Row(Modifier.fillMaxSize().onPreviewKeyEvent { e ->
         if (e.type != KeyEventType.KeyDown || (searchFocus && query.isNotEmpty())) false
         else when (e.key) {
@@ -104,7 +106,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
                 }
             }
         }
-        Card(Modifier.width(380.dp).fillMaxHeight(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+        Card(Modifier.width(cartW).fillMaxHeight(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("الفاتورة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -135,6 +137,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
                 Button({ if (cart.isNotEmpty()) paying = true }, Modifier.fillMaxWidth().height(56.dp)) { Text("دفع", fontSize = 22.sp) }
             }
         }
+    }
     }
 
     weigh?.let { p -> WeightDialog(p, { weigh = null }) { addLine(p, it); weigh = null } }
