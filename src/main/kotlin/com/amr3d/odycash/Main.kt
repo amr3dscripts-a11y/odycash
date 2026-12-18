@@ -16,7 +16,7 @@ import com.amr3d.odycash.ui.Shell
 import java.io.File
 
 fun main() = application {
-    Window(onCloseRequest = ::exitApplication, title = "أودي كاش") {
+    Window(onCloseRequest = ::exitApplication, title = "اودي كاش") {
         LaunchedEffect(Unit) { window.minimumSize = java.awt.Dimension(640, 480) }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             var dark by remember { mutableStateOf(true) }
@@ -34,7 +34,7 @@ fun App(dark: Boolean, onToggleTheme: () -> Unit) {
     val id = model.data.activityId
     if (id.isEmpty()) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("أهلاً بك في أودي كاش", style = MaterialTheme.typography.titleLarge)
+            Text("أهلاً بك في اودي كاش", style = MaterialTheme.typography.titleLarge)
             if (model.restored) Text("اتسترجعت آخر نسخة سليمة من بياناتك.")
             Text("اختار نوع نشاطك:")
             Activities.all.forEach { a -> Button({ model.chooseActivity(a.id) }) { Text(a.nameAr) } }
