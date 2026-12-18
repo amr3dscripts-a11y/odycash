@@ -23,7 +23,16 @@ class AppModel(private val store: Store, initial: Loaded) {
     fun chooseActivity(id: String) = update { it.copy(activityId = id, items = if (it.items.isEmpty() && id == "super") Inv.sample() else it.items) }
     /** البيع بينقّص الرصيد. */
     fun sell(lines: List<Line>) = update { d ->
-        d.copy(items = d.items.map { i -> val q = lines.filter { it.item.id == i.id }.sumOf { it.qtyMilli }
-            if (q == 0L) i else i.copy(qtyMilli = (i.qtyMilli - q).coerceAtLeast(0)) })
+        val allow = d.allowSellBelowStock
+        val extra = mutableListOf<com.amr3d.odycash.model.LogEntry>()
+        val items = d.items.map { i ->
+            val q = lines.filter { it.item.id == i.id }.sumOf { it.qtyMilli }
+            if (q == 0L) i else {
+                if (allow && q > i.qtyMilli) extra += com.amr3d.odycash.model.LogEntry(System.currentTimeMillis(), "أحمد",
+                    "بيع بدون رصيد كافي: ${i.name} - الرصيد ${Inv.fmtQty(i.unit, i.qtyMilli)} والمباع ${Inv.fmtQty(i.unit, q)}")
+                i.copy(qtyMilli = if (allow) i.qtyMilli - q else (i.qtyMilli - q).coerceAtLeast(0))
+            }
+        }
+        d.copy(items = items, log = d.log + extra)
     }
 }

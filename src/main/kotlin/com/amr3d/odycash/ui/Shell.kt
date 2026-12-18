@@ -52,6 +52,7 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                 if (Screens.isBuilt(activity.id, current.id)) when (current.id) {
                     "sale" -> SaleSuper(activity, model)
                     "stock" -> StockScreen(activity, model)
+                    "settings" -> com.amr3d.odycash.ui.screens.SettingsScreen(model)
                     else -> Placeholder(current)
                 } else Placeholder(current)
             }

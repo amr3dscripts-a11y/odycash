@@ -40,7 +40,7 @@ private val methodName = mapOf(Method.CASH to "كاش", Method.VODAFONE_CASH to 
 /** شاشة بيع السوبر ماركت: بحث بالباركود/الاسم، بلاطات، سلة بعروض تلقائية، وزن بالكيلو أو الجرام أو بالمبلغ، ودفع مقسّم وفكة. */
 @Composable
 fun SaleSuper(activity: BusinessType, model: AppModel) {
-    val catalog = model.data.items.map { Product(Item(it.id, it.name, it.price), it.barcode, weighed = it.unit == "كيلو" || it.unit == "لتر", outOfStock = it.qtyMilli <= 0) }
+    val catalog = model.data.items.map { Product(Item(it.id, it.name, it.price), it.barcode, weighed = it.unit == "كيلو" || it.unit == "لتر", outOfStock = it.qtyMilli <= 0 && !model.data.allowSellBelowStock) }
     val engine = remember { PricingEngine(SampleCatalog.offers) }
     val cart = remember { mutableStateListOf<Line>() }
     val held = remember { mutableStateListOf<List<Line>>() }
@@ -56,6 +56,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
     /** الفاتورة ما تعدّيش الرصيد: بنقف عند المتاح ونقول كام. */
     fun limit(id: String, q: Long): Long {
+        if (model.data.allowSellBelowStock) return q
         val st = model.data.items.firstOrNull { x -> x.id == id } ?: return q
         if (q <= st.qtyMilli) return q
         note = "المتاح من ${st.name}: ${Inv.fmtQty(st.unit, st.qtyMilli)} بس"
@@ -125,7 +126,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
                         LazyColumn(Modifier.weight(1f), state = listState) {
                             items(totals.lines, key = { it.line.item.id }) { pl ->
                                 val id = pl.line.item.id
-                                CartLine(pl, catalog.firstOrNull { it.item.id == id }?.weighed == true, sel == id, level, model.data.items.firstOrNull { it.id == id }?.qtyMilli ?: Long.MAX_VALUE,
+                                CartLine(pl, catalog.firstOrNull { it.item.id == id }?.weighed == true, sel == id, level, if (model.data.allowSellBelowStock) Long.MAX_VALUE else (model.data.items.firstOrNull { it.id == id }?.qtyMilli ?: Long.MAX_VALUE),
                                     { sel = id; runCatching { fr.requestFocus() } }, { setQty(id, it) }, { cart.removeAll { c -> c.item.id == id } })
                                 HorizontalDivider()
                             }

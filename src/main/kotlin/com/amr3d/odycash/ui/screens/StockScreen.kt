@@ -40,7 +40,7 @@ fun StockScreen(activity: BusinessType, model: AppModel) {
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(i.name, Modifier.weight(3f), fontWeight = FontWeight.Bold)
                         Text(i.group, Modifier.weight(2f)); Text(i.barcode, Modifier.weight(2f))
-                        Text(if (out) "خلص" else Inv.fmtQty(i.unit, i.qtyMilli) + if (low) " (قرب يخلص)" else "", Modifier.weight(2f),
+                        Text(if (i.qtyMilli < 0) "ناقص " + Inv.fmtQty(i.unit, -i.qtyMilli) else if (out) "خلص" else Inv.fmtQty(i.unit, i.qtyMilli) + if (low) " (قرب يخلص)" else "", Modifier.weight(2f),
                             color = if (out) MaterialTheme.colorScheme.error else if (low) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
                         Text(Money.fmt(i.price), Modifier.weight(2f))
                         Row(Modifier.weight(2.2f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

@@ -11,6 +11,10 @@ data class StockItem(
     val cost: Long = 0, val price: Long = 0, val qtyMilli: Long = 0, val minMilli: Long = 0,
 )
 
+/** سجل الاستثناءات: مين عمل إيه وامتى. */
+@Serializable
+data class LogEntry(val at: Long, val who: String, val text: String)
+
 object Inv {
     fun fmtQty(unit: String, q: Long): String = if (unit == "قطعة") "${q / 1000} قطعة"
         else BigDecimal(q).movePointLeft(3).stripTrailingZeros().toPlainString() + " " + unit
