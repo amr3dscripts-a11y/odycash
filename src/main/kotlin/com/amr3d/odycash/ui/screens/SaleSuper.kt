@@ -2,6 +2,13 @@ package com.amr3d.odycash.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.ScrollbarStyle
+import androidx.compose.foundation.VerticalScrollbar
+import androidx.compose.foundation.border
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollbarAdapter
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -50,6 +57,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     fun move(d: Int): Boolean { val l = totals.lines; if (l.isEmpty()) return false
         val i = l.indexOfFirst { it.line.item.id == sel }
         sel = l[if (i < 0) (if (d > 0) 0 else l.lastIndex) else (i + d).coerceIn(0, l.lastIndex)].line.item.id; return true }
+    fun setQty(id: String, q: Long) { val i = cart.indexOfFirst { it.item.id == id }; if (i >= 0) { if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q) } }
     fun bump(d: Long): Boolean { val id = sel ?: return false; val i = cart.indexOfFirst { it.item.id == id }; if (i < 0) return false
         val w = catalog.firstOrNull { it.item.id == id }?.weighed == true; val q = cart[i].qtyMilli + d * (if (w) 250 else 1000)
         if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q); return true }
@@ -99,30 +107,23 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         Card(Modifier.width(380.dp).fillMaxHeight(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("الفاتورة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(totals.lines, key = { it.line.item.id }) { pl ->
-                        val id = pl.line.item.id
-                        val weighed = catalog.firstOrNull { it.item.id == id }?.weighed == true
-                        fun setQty(q: Long) { val i = cart.indexOfFirst { it.item.id == id }; if (i >= 0) { if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q) } }
-                        Column(Modifier.fillMaxWidth().background(if (sel == id) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(10.dp))
-                            .clickable { sel = id; runCatching { fr.requestFocus() } }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text(pl.line.item.name, fontWeight = FontWeight.Bold)
-                                    if (pl.offerPct > 0) Text(Money.fmt(Money.lineTotal(pl.original, pl.line.qtyMilli)), fontSize = 14.sp,
-                                        style = TextStyle(textDecoration = TextDecoration.LineThrough), color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                                Text(Money.fmt(pl.total), fontWeight = FontWeight.Bold)
-                                TextButton({ cart.removeAll { it.item.id == id } }) { Text("✕") }
-                            }
-                            if (weighed) WeightField(pl.line.qtyMilli, id) { setQty(it) }
-                            else Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedButton({ setQty(pl.line.qtyMilli - 1000) }, Modifier.size(42.dp), contentPadding = PaddingValues(0.dp)) { Text("−", fontSize = 22.sp) }
-                                Text("${pl.line.qtyMilli / 1000}", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                                OutlinedButton({ setQty(pl.line.qtyMilli + 1000) }, Modifier.size(42.dp), contentPadding = PaddingValues(0.dp)) { Text("+", fontSize = 22.sp) }
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val rowH = maxHeight / totals.lines.size.coerceAtLeast(1)
+                    val level = if (rowH >= 100.dp) 2 else if (rowH >= 66.dp) 1 else 0
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(sel, totals.lines.size) { val i = totals.lines.indexOfFirst { it.line.item.id == sel }; if (i >= 0) listState.animateScrollToItem(i) }
+                    Row(Modifier.fillMaxSize()) {
+                        LazyColumn(Modifier.weight(1f), state = listState) {
+                            items(totals.lines, key = { it.line.item.id }) { pl ->
+                                val id = pl.line.item.id
+                                CartLine(pl, catalog.firstOrNull { it.item.id == id }?.weighed == true, sel == id, level,
+                                    { sel = id; runCatching { fr.requestFocus() } }, { setQty(id, it) }, { cart.removeAll { c -> c.item.id == id } })
+                                HorizontalDivider()
                             }
                         }
-                        HorizontalDivider()
+                        VerticalScrollbar(rememberScrollbarAdapter(listState), Modifier.fillMaxHeight().padding(start = 4.dp),
+                            style = ScrollbarStyle(minimalHeight = 24.dp, thickness = 10.dp, shape = RoundedCornerShape(5.dp), hoverDurationMillis = 300,
+                                unhoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), hoverColor = MaterialTheme.colorScheme.primary))
                     }
                 }
                 Row { Text("المطلوب", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(Money.fmt(totals.total), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
@@ -183,14 +184,52 @@ private fun PayDialog(a: BusinessType, due: Long, onDismiss: () -> Unit, onDone:
         confirmButton = { Button(onDone) { Text("تأكيد") } }, dismissButton = { TextButton(onDismiss) { Text("رجوع") } })
 }
 
-/** صنف بالوزن في الفاتورة: خانة بتتعدّل مباشرة، بالكيلو أو الجرام. */
+/** سطر الفاتورة بيصغّر تدريجيًا كل ما الأصناف تكتر: 2 = كبير، 1 = متوسط، 0 = مضغوط (سطر واحد). */
+@Composable
+private fun CartLine(pl: PricedLine, weighed: Boolean, selected: Boolean, level: Int, onSelect: () -> Unit, onQty: (Long) -> Unit, onRemove: () -> Unit) {
+    val nameSp = when (level) { 2 -> 22.sp; 1 -> 18.sp; else -> 16.sp }
+    val btn = when (level) { 2 -> 34.dp; 1 -> 30.dp; else -> 26.dp }
+    val q = pl.line.qtyMilli
+    val bg = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else androidx.compose.ui.graphics.Color.Transparent
+    val title = pl.line.item.name + if (pl.offerPct > 0) " • عرض ${pl.offerPct}٪" else ""
+    val controls: @Composable () -> Unit = {
+        if (weighed) WeightField(q, pl.line.item.id, onQty)
+        else Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            QtyBtn("−", btn) { onQty(q - 1000) }
+            Text("${q / 1000}", fontWeight = FontWeight.Bold, fontSize = nameSp)
+            QtyBtn("+", btn) { onQty(q + 1000) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(10.dp)).clickable(onClick = onSelect).padding(horizontal = 6.dp, vertical = if (level == 0) 2.dp else 6.dp)) {
+        if (level == 0) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = nameSp, maxLines = 1)
+            controls()
+            Text(Money.fmt(pl.total), fontWeight = FontWeight.Bold, fontSize = nameSp)
+            TextButton(onRemove, contentPadding = PaddingValues(4.dp)) { Text("✕") }
+        } else {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, fontSize = nameSp)
+                Text(Money.fmt(pl.total), fontWeight = FontWeight.Bold, fontSize = nameSp)
+                TextButton(onRemove, contentPadding = PaddingValues(4.dp)) { Text("✕") }
+            }
+            controls()
+        }
+    }
+}
+
+@Composable
+private fun QtyBtn(label: String, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) =
+    OutlinedButton(onClick, Modifier.size(size), contentPadding = PaddingValues(0.dp)) { Text(label, fontSize = 18.sp) }
+
+/** صنف بالوزن: خانة بتتعدّل مباشرة، بالكيلو أو الجرام. */
 @Composable
 private fun WeightField(qtyMilli: Long, id: String, onChange: (Long) -> Unit) {
     var grams by remember(id) { mutableStateOf(false) }
     var t by remember(id, grams) { mutableStateOf(if (grams) qtyMilli.toString() else java.math.BigDecimal(qtyMilli).movePointLeft(3).stripTrailingZeros().toPlainString()) }
-    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedTextField(t, { v -> t = v; val n = v.replace(',', '.').toDoubleOrNull(); if (n != null && n > 0) onChange(if (grams) Math.round(n) else Math.round(n * 1000)) },
-            Modifier.weight(1f), singleLine = true, label = { Text(if (grams) "الوزن بالجرام" else "الوزن بالكيلو") })
-        OutlinedButton({ grams = !grams }) { Text(if (grams) "جرام" else "كيلو") }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        BasicTextField(t, { v -> t = v; val n = v.replace(',', '.').toDoubleOrNull(); if (n != null && n > 0) onChange(if (grams) Math.round(n) else Math.round(n * 1000)) },
+            Modifier.width(78.dp).border(1.dp, MaterialTheme.colorScheme.onSurfaceVariant, RoundedCornerShape(8.dp)).padding(8.dp),
+            singleLine = true, textStyle = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
+        TextButton({ grams = !grams }, contentPadding = PaddingValues(6.dp, 0.dp)) { Text(if (grams) "جرام" else "كيلو", fontSize = 14.sp) }
     }
 }
