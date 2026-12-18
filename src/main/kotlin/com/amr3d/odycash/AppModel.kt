@@ -75,11 +75,16 @@ class AppModel(private val store: Store, initial: Loaded) {
             log = d.log + LogEntry(System.currentTimeMillis(), "أحمد", "سداد للمورد $name: ${com.amr3d.odycash.core.Money.fmt(amount)}"))
     }
     /** نقل بين المخزن والمحل (لو المخزن مفعّل). */
-    fun transfer(itemId: String, qMilli: Long, toShop: Boolean) = update { d ->
-        d.copy(items = d.items.map { i ->
-            if (i.id != itemId) i
-            else if (toShop) i.copy(qtyMilli = i.qtyMilli + qMilli, warehouseMilli = i.warehouseMilli - qMilli)
-            else i.copy(qtyMilli = i.qtyMilli - qMilli, warehouseMilli = i.warehouseMilli + qMilli)
-        })
+    fun transfer(itemId: String, qMilli: Long, toShop: Boolean): Boolean {
+        val it0 = data.items.firstOrNull { it.id == itemId } ?: return false
+        val have = if (toShop) it0.warehouseMilli else it0.qtyMilli
+        if (qMilli <= 0 || qMilli > have) { error = "المتاح للنقل ${Inv.fmtShop(it0, have)} بس"; return false }
+        return update { d ->
+            d.copy(items = d.items.map { i ->
+                if (i.id != itemId) i
+                else if (toShop) i.copy(qtyMilli = i.qtyMilli + qMilli, warehouseMilli = i.warehouseMilli - qMilli)
+                else i.copy(qtyMilli = i.qtyMilli - qMilli, warehouseMilli = i.warehouseMilli + qMilli)
+            })
+        }
     }
 }
