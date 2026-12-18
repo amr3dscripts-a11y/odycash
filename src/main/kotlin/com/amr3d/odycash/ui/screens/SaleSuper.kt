@@ -75,16 +75,26 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("الفاتورة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    items(totals.lines) { pl ->
-                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(pl.line.item.name, fontWeight = FontWeight.Bold)
-                                Text(qtyText(pl.line.qtyMilli), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                if (pl.offerPct > 0) Text(Money.fmt(Money.lineTotal(pl.original, pl.line.qtyMilli)), fontSize = 14.sp,
-                                    style = TextStyle(textDecoration = TextDecoration.LineThrough), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    items(totals.lines, key = { it.line.item.id }) { pl ->
+                        val id = pl.line.item.id
+                        val weighed = catalog.firstOrNull { it.item.id == id }?.weighed == true
+                        fun setQty(q: Long) { val i = cart.indexOfFirst { it.item.id == id }; if (i >= 0) { if (q <= 0) cart.removeAt(i) else cart[i] = cart[i].copy(qtyMilli = q) } }
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(pl.line.item.name, fontWeight = FontWeight.Bold)
+                                    if (pl.offerPct > 0) Text(Money.fmt(Money.lineTotal(pl.original, pl.line.qtyMilli)), fontSize = 14.sp,
+                                        style = TextStyle(textDecoration = TextDecoration.LineThrough), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                                Text(Money.fmt(pl.total), fontWeight = FontWeight.Bold)
+                                TextButton({ cart.removeAll { it.item.id == id } }) { Text("✕") }
                             }
-                            Text(Money.fmt(pl.total), fontWeight = FontWeight.Bold)
-                            TextButton({ cart.removeAll { it.item.id == pl.line.item.id } }) { Text("✕") }
+                            if (weighed) WeightField(pl.line.qtyMilli, id) { setQty(it) }
+                            else Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton({ setQty(pl.line.qtyMilli - 1000) }, Modifier.size(42.dp), contentPadding = PaddingValues(0.dp)) { Text("−", fontSize = 22.sp) }
+                                Text("${pl.line.qtyMilli / 1000}", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                                OutlinedButton({ setQty(pl.line.qtyMilli + 1000) }, Modifier.size(42.dp), contentPadding = PaddingValues(0.dp)) { Text("+", fontSize = 22.sp) }
+                            }
                         }
                         HorizontalDivider()
                     }
@@ -145,4 +155,16 @@ private fun PayDialog(a: BusinessType, due: Long, onDismiss: () -> Unit, onDone:
                 FilterChip(changeTo == ChangeTo.HELD, { changeTo = ChangeTo.HELD }, { Text("يفضل معلّق") }) } }
         if (s.onCredit > 0) Text("الباقي آجل على العميل: ${Money.fmt(s.onCredit)} (محتاج عميل معروف)", color = MaterialTheme.colorScheme.error) } },
         confirmButton = { Button(onDone) { Text("تأكيد") } }, dismissButton = { TextButton(onDismiss) { Text("رجوع") } })
+}
+
+/** صنف بالوزن في الفاتورة: خانة بتتعدّل مباشرة، بالكيلو أو الجرام. */
+@Composable
+private fun WeightField(qtyMilli: Long, id: String, onChange: (Long) -> Unit) {
+    var grams by remember(id) { mutableStateOf(false) }
+    var t by remember(id, grams) { mutableStateOf(if (grams) qtyMilli.toString() else java.math.BigDecimal(qtyMilli).movePointLeft(3).stripTrailingZeros().toPlainString()) }
+    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedTextField(t, { v -> t = v; val n = v.replace(',', '.').toDoubleOrNull(); if (n != null && n > 0) onChange(if (grams) Math.round(n) else Math.round(n * 1000)) },
+            Modifier.weight(1f), singleLine = true, label = { Text(if (grams) "الوزن بالجرام" else "الوزن بالكيلو") })
+        OutlinedButton({ grams = !grams }) { Text(if (grams) "جرام" else "كيلو") }
+    }
 }
