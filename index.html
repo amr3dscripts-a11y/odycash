@@ -15,7 +15,8 @@ button.pri{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
 button.ok{background:var(--ok);color:#06210f;border-color:var(--ok)}button.bad{background:var(--bad);color:#2a0a07;border-color:var(--bad)}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
 input{font:inherit;width:100%;border-radius:14px;border:2px solid var(--line);background:#101013;color:var(--ink);padding:12px;font-size:20px;direction:ltr;text-align:center}
-video{width:100%;border-radius:14px;background:#000;max-height:34vh;object-fit:cover;display:none}
+video{width:100%;border-radius:14px;background:#000;max-height:46vh;object-fit:cover;display:block}
+.guide{position:absolute;left:6%;right:6%;top:25%;height:50%;border:3px solid var(--acc);border-radius:12px;pointer-events:none;box-shadow:0 0 0 9999px rgba(0,0,0,.35)}
 .score{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
 .score div{background:#101013;border:2px solid var(--line);border-radius:14px;padding:8px 4px}
 .score b{display:block;font-size:28px}.score span{font-size:13px;color:var(--ink2)}
@@ -32,7 +33,9 @@ table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:6px;borde
 <p class="sub">امسح أصناف حقيقية من السوق. الصفحة بتسأل المكتبة (Open Food Facts) وانت تحكم: الاسم صح ولا غلط.</p>
 
 <div class="card">
-  <video id="v" playsinline muted></video>
+  <div id="cam" style="display:none;position:relative"><video id="v" playsinline muted></video><div class="guide"></div></div>
+  <canvas id="cv" style="display:none"></canvas>
+  <div class="row" id="camtools" style="display:none;margin-top:8px"><button id="torch">كشّاف</button><button id="zoomb">زوم ×1</button></div>
   <div class="row" style="margin-top:8px">
     <button class="pri" id="start">شغّل الكاميرا</button>
     <button id="stop">أوقف</button>
@@ -110,15 +113,38 @@ $('#man').onkeydown=e=>{if(e.key==='Enter')$('#go').click()};
 $('#copy').onclick=async()=>{const t=`اتمسح ${$('#nTot').textContent} | لقتها المكتبة ${$('#nFound').textContent} | صح ${$('#nOk').textContent} | غلط ${$('#nBad').textContent} | مش موجودة ${$('#nMiss').textContent}\nصح من الكل ${$('#pAll').firstChild.textContent} | صح من الموجود ${$('#pFound').firstChild.textContent}`;
   try{await navigator.clipboard.writeText(t);msg('اتنسخت')}catch(e){msg(t)}};
 $('#reset').onclick=()=>{if(confirm('تمسح كل العينات وتبدأ من الأول؟')){S=[];save();$('#res').style.display='none';draw()}};
-$('#start').onclick=async()=>{
+let stream=null,timer=null,det=null,mfr=null,busy=false,since=0,torchOn=false,zoomLv=1,tr=null,cap={};
+function stopCam(){clearInterval(timer);timer=null;if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  $('#cam').style.display='none';$('#camtools').style.display='none';torchOn=false;zoomLv=1}
+async function startCam(){
+  stopCam();
+  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}}})}
+  catch(e){msg('الكاميرا ما اشتغلتش: '+(e&&e.message?e.message:e)+' - اكتب الباركود يدوي.');return}
+  const v=$('#v');v.srcObject=stream;try{await v.play()}catch(e){}
+  $('#cam').style.display='block';$('#camtools').style.display='flex';
+  tr=stream.getVideoTracks()[0];cap=(tr.getCapabilities&&tr.getCapabilities())||{};
+  try{if(cap.focusMode&&cap.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+  $('#torch').style.display=cap.torch?'':'none';$('#zoomb').style.display=cap.zoom?'':'none';
+  det=null;mfr=null;
+  if('BarcodeDetector' in window){try{det=new BarcodeDetector({formats:['ean_13','ean_8','upc_a','upc_e','code_128']})}catch(e){det=null}}
+  if(!det&&window.ZXing){const H=new Map();H.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128]);H.set(ZXing.DecodeHintType.TRY_HARDER,true);mfr=new ZXing.MultiFormatReader();mfr.setHints(H)}
+  if(!det&&!mfr){msg('مفيش قارئ باركود متاح في المتصفح ده. اكتب الباركود يدوي.');return}
+  since=Date.now();msg(det?'وجّه الباركود جوه الإطار':'وجّه الباركود جوه الإطار (قارئ احتياطي)');
+  timer=setInterval(tick,det?120:200)}
+async function tick(){
+  if(busy||!stream)return;busy=true;
   try{
-    if(!window.ZXing){msg('مكتبة القراءة ما اتحمّلتش. اتأكد من النت واكتب الباركود يدوي.');return}
-    const H=new Map();H.set(ZXing.DecodeHintType.POSSIBLE_FORMATS,[ZXing.BarcodeFormat.EAN_13,ZXing.BarcodeFormat.EAN_8,ZXing.BarcodeFormat.UPC_A,ZXing.BarcodeFormat.UPC_E,ZXing.BarcodeFormat.CODE_128]);H.set(ZXing.DecodeHintType.TRY_HARDER,true);
-    reader=new ZXing.BrowserMultiFormatReader(H,250);$('#v').style.display='block';msg('وجّه الكاميرا على الباركود');
-    await reader.decodeFromConstraints({video:{facingMode:{ideal:'environment'},width:{ideal:1280}}},'v',(res)=>{
-      if(!res)return;const c=res.getText(),now=Date.now();if(c===last.c&&now-last.t<3000)return;last={c,t:now};lookup(c)});
-  }catch(e){msg('الكاميرا ما اشتغلتش: '+(e&&e.message?e.message:e)+' - اكتب الباركود يدوي.')}};
-$('#stop').onclick=()=>{try{reader&&reader.reset()}catch(e){}$('#v').style.display='none';msg('')};
+    const v=$('#v');if(!v.videoWidth)return;let code=null;
+    if(det){const r=await det.detect(v);if(r.length)code=r[0].rawValue}
+    else if(mfr){const c=$('#cv'),w=v.videoWidth,h=v.videoHeight,ch=Math.round(h*0.5),y0=Math.round(h*0.25);c.width=w;c.height=ch;c.getContext('2d').drawImage(v,0,y0,w,ch,0,0,w,ch);
+      try{code=mfr.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c)))).getText()}catch(e){}}
+    const now=Date.now();
+    if(code){if(!(code===last.c&&now-last.t<3000)){last={c:code,t:now};since=now;if(navigator.vibrate)navigator.vibrate(60);lookup(code)}}
+    else if(now-since>7000){msg('لسه مش قارئ. قرّب شوية وثبّت إيدك، وجرّب الكشّاف أو الزوم.')}
+  }catch(e){}finally{busy=false}}
+$('#start').onclick=startCam;$('#stop').onclick=()=>{stopCam();msg('')};
+$('#torch').onclick=async()=>{torchOn=!torchOn;try{await tr.applyConstraints({advanced:[{torch:torchOn}]})}catch(e){msg('الكشّاف مش متاح')}};
+$('#zoomb').onclick=async()=>{const mx=Math.min(3,(cap.zoom&&cap.zoom.max)||1);zoomLv=zoomLv>=mx?1:zoomLv+1;try{await tr.applyConstraints({advanced:[{zoom:zoomLv}]});$('#zoomb').textContent='زوم ×'+zoomLv}catch(e){}};
 draw();
 </script>
 </body>
