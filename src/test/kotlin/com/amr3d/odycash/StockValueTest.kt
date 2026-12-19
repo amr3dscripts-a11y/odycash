@@ -11,7 +11,7 @@ class StockValueTest {
         val v = StockValues.of(listOf(a, b))
         assertEquals(30_000 + 50_000, v.shopCost); assertEquals(60_000, v.warehouseCost)
         assertEquals(45_000 + 80_000, v.shopSale); assertEquals(90_000, v.warehouseSale)
-        assertEquals(190_000, v.cost); assertEquals(215_000, v.sale); assertEquals(25_000, v.profit)
+        assertEquals(140_000, v.cost); assertEquals(215_000, v.sale); assertEquals(75_000, v.profit)
     }
     @Test fun negativeBalanceIgnored() {
         val a = StockItem(id = "a", name = "x", cost = 1000, price = 2000, qtyMilli = -5_000)
