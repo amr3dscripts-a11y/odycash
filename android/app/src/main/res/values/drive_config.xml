@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- فاضية عمدًا: الريبو عام. القيم الحقيقية بتدخل وقت البناء من GitHub Secrets (CASHERK_CLIENT_ID / CASHERK_CLIENT_SECRET). -->
+    <string name="drive_client_id"></string>
+    <string name="drive_client_secret"></string>
+</resources>

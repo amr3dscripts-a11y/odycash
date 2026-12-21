@@ -1,0 +1,79 @@
+name: Build Android APK (android/)
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'android/**', '.github/workflows/android.yml' ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          build-root-directory: android
+
+      # ملحوظة: لا نستخدم android-actions/setup-android — نسخ أوبونتو على جيت هب
+      # فيها أندرويد SDK كامل مثبت مسبقاً (platform 34 + build-tools 34.0.0 +
+      # platform-tools والتراخيص مقبولة)، والأكشن نفسه بيفشل حالياً لأنه بيطلب
+      # حزمة tools القديمة اللي جوجل شالتها من sdkmanager.
+
+      # رفع الملفات من واجهة جيت هب (أو git على ويندوز) بيشيل صلاحية التنفيذ
+      # من gradlew، فنرجعها هنا قبل أي استدعاء.
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        env:
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
+        run: ./gradlew :app:testDebugUnitTest --no-daemon
+
+      - name: Build debug APK
+        env:
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
+        run: ./gradlew :app:assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: odycash-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          retention-days: 7
+
+      # ---------------------------------------------------------------
+      # بناء نسخة release موقّعة (لاحقاً):
+      # 1. أنشئ ملف تخزين مفاتيح مرة واحدة على جهازك:
+      #      keytool -genkeypair -v -keystore release.keystore -alias odycash \
+      #        -keyalg RSA -keysize 2048 -validity 10000
+      # 2. حوّله نص base64:   base64 -w0 release.keystore > release.b64
+      # 3. أضف Secrets في المستودع: KEYSTORE_BASE64 (محتوى release.b64)،
+      #    STORE_PASSWORD، KEY_ALIAS، KEY_PASSWORD
+      # 4. فعّل الخطوات التالية بإزالة التعليق:
+      #
+      # - name: Decode keystore
+      #   run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > app/release.keystore
+      #
+      # - name: Build signed release APK
+      #   env:
+      #     STOREFILE: app/release.keystore
+      #     STOREPASSWORD: ${{ secrets.STORE_PASSWORD }}
+      #     KEYALIAS: ${{ secrets.KEY_ALIAS }}
+      #     KEYPASSWORD: ${{ secrets.KEY_PASSWORD }}
+      #   run: ./gradlew assembleRelease --no-daemon
+      #
+      # - uses: actions/upload-artifact@v4
+      #   with:
+      #     name: odycash-release
+      #     path: app/build/outputs/apk/release/*.apk

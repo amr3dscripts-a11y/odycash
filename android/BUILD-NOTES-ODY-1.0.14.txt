@@ -1,0 +1,47 @@
+Odycash Android - source snapshot, version 1.0.14 (versionCode 15)
+Exported 15 December 2026 from the working tree that produced the 1.0.14 APK.
+
+WHAT IS IN HERE
+- The whole Gradle project: settings.gradle.kts, build.gradle.kts, gradle.properties,
+  the Gradle wrapper (gradlew, gradlew.bat, gradle/wrapper), and one module:
+  :app, with its full src tree.
+- app/src/main/res (icons, fonts, resources), AndroidManifest.xml, and every Kotlin file.
+- README.md and the .github workflow folder from the project.
+
+WHAT IS NOT IN HERE, ON PURPOSE
+- Build output (build/, app/build/, .gradle/, .kotlin/) - regenerate it by building.
+- My local build logs and shell scripts used on the build machine.
+- local.properties. It only holds sdk.dir, which is the path to the Android SDK on the
+  machine that builds. Android Studio writes it for you when you open the project, or add:
+      sdk.dir=/path/to/Android/Sdk
+- The Odycash release signing key. It is not part of the project and must not be.
+  A release build reads it from environment variables:
+      ODYCASH_KEYSTORE, ODYCASH_STORE_PASS, ODYCASH_KEY_ALIAS, ODYCASH_KEY_PASS
+  Without them, assembleRelease stops at signing. assembleDebug needs none of that.
+- casherk.properties. It was never in the project (it is in .gitignore). Without it, or
+  without CASHERK_CLIENT_ID / CASHERK_CLIENT_SECRET in the environment, the Casherk
+  screen shows "not configured".
+
+ONE THING TO KNOW ABOUT DEBUG BUILDS
+- app/build.gradle.kts sets signingConfig = null for the debug build type, so
+  ./gradlew assembleDebug produces app-debug-unsigned.apk, which will not install.
+  That is the project's own setting. To install a build, use assembleRelease with the
+  release key below, or give the debug type a signing config of your own.
+
+HOW TO BUILD
+- JDK 17, Android SDK 34 (build-tools 34.0.0).
+- Debug:    ./gradlew assembleDebug
+- Release:  set the four ODYCASH_* variables above, then ./gradlew assembleRelease
+- Tests:    ./gradlew testDebugUnitTest      
+
+STATE OF THIS SNAPSHOT
+- versionCode 15, versionName "1.0.14", applicationId com.odycash.app,
+  Kotlin namespace com.odycash.app.
+- This exact tree built the 1.0.14 release APK: 8,405,594 bytes,
+  sha256 61c83f067986e3dc472cdca48deb9c6e30 6f50fe8ad236c2b08b3e19ce48479d
+  (rejoined: 61c83f067986e3dc472cdca48deb9c6e306f50fe8ad236c2b08b3e19ce48479d),
+  signed with the Odycash release key, SHA-1 21:F7:34:BD:1C:5A:67:EC:99:16:02:AB:FD:D1:9A:0A:23:33:7C:FE.
+
+KNOWN OPEN ITEMS (unchanged in this snapshot, not fixed here)
+- drive_config.xml is intentionally empty in the public repo; real values come from GitHub Secrets at build time.
+  as plain resources.

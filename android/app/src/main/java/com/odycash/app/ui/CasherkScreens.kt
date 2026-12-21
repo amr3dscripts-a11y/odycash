@@ -1,0 +1,1056 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.odycash.app.ui
+
+import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.odycash.app.AppState
+import com.odycash.app.core.CDelivery
+import com.odycash.app.core.CExpense
+import com.odycash.app.core.CInvoice
+import com.odycash.app.core.CItem
+import com.odycash.app.core.Units
+import com.odycash.app.core.CSales
+import com.odycash.app.core.CShift
+import com.odycash.app.core.CasherkSummary
+import com.odycash.app.core.fmtEgp
+import com.odycash.app.core.fmtQty
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
+
+/** شاشات كاشيرك (عرض فقط) + طلبات التوريد. الأرقام كلها جاية جاهزة من كاشيرك، التطبيق بيعرضها بس. */
+
+private val casherkTabs = listOf("نظرة عامة", "المخزون", "الورديات", "المصروفات", "التوصيل", "الفواتير", "التوريد", "الجرد", "العملاء")
+private val casherkIcons = listOf("@chart", "@box", "@clock", "@wallet", "@truck", "@receipt", "@clip", "@count", "@users")
+
+@Composable
+fun CasherkMode(state: AppState) {
+    var tab by remember { mutableIntStateOf(0) }
+    var openLow by remember { mutableStateOf(false) }
+    var showAbout by remember { mutableStateOf(false) }
+    var showCmds by remember { mutableStateOf(false) }
+    val sum = state.casherk
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // جولة كاشيرك التعريفية: بتبدأ مرة واحدة بعد أول بيانات، وبتتعاد من صفحة «حول»
+    val tour = remember { TourState(context.getSharedPreferences("shopinfo", android.content.Context.MODE_PRIVATE), "tour_done_casherk") }
+    val sumReady = sum != null
+    androidx.compose.runtime.LaunchedEffect(sumReady) { if (sumReady && !tour.done && !tour.active) tour.start() }
+    androidx.compose.runtime.LaunchedEffect(tour.active, tour.index) {
+        if (tour.active) { showAbout = false; tab = TourSteps.casherk[tour.index].tab }
+    }
+    androidx.activity.compose.BackHandler(enabled = true) {
+        when {
+            tour.active -> tour.finish()
+            state.showAccount -> state.closeAccount()
+            showCmds -> showCmds = false
+            showAbout -> showAbout = false
+            tab != 0 -> tab = 0
+            // مفيش زر «تبديل الوضع» خلاص: زرار الرجوع بيرجّع لصفحة اختيار الوضع بدل ما يقفل التطبيق
+            else -> state.openChooser()
+        }
+    }
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(lifecycleOwner, state.casherkConnected) {
+        if (state.casherkConnected) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                // استطلاع تلقائي كل ٦٠ ثانية والتطبيق في المقدمة. خفيف: الملخص بيتقرأ عند تغيّر وقت تعديله بس،
+                // وملفات التوريد بتتقرأ من الكاش وما بيتعاد تحميل غير اللي اتغيّر على درايف.
+                state.loadAccountInfo()
+                while (true) {
+                    state.refreshCasherk()
+                    kotlinx.coroutines.delay(60_000L)
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(Charcoal)) {
+        Box(Modifier.tourTarget(tour, "cheader")) {
+        // هيدر: سطر الحالة وفيه صورة الحساب على الشمال، وتحته سطر الزراير بكامل عرضه
+        BoxWithConstraints(Modifier.fillMaxWidth().background(CharcoalHeader)) {
+        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
+                        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(BrandOrange, HeroEnd))),
+                    contentAlignment = Alignment.Center,
+                ) { LIcon("store", 24.dp, tint = Color.White) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("اودي كاش", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    FreshnessLine(sum)
+                }
+                Spacer(Modifier.width(8.dp))
+                // أيقونات صغيرة في أعلى الهيدر: المزامنة، والمظهر (بيوري الوضع اللي هتتحول له)
+                Box(Modifier.align(Alignment.Top)) {
+                    HeaderIconButton("refresh", "زامن دلوقتي", busy = state.casherkSyncing) {
+                        scope.launch {
+                            state.syncNowCasherk()
+                            Toast.makeText(
+                                context,
+                                if (state.casherkError == null) "تمت المزامنة الكاملة من درايف" else "المزامنة ما تمتش — شوف الخطأ اللي فوق",
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                Box(Modifier.align(Alignment.Top)) {
+                    HeaderIconButton(if (ThemeState.dark) "sun" else "moon", if (ThemeState.dark) "الوضع الفاتح" else "الوضع الغامق") {
+                        ThemeState.toggle()
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                // صورة حساب جوجل في أعلى الشمال (آخر عنصر في الصف في RTL، قصاد اللوجو)
+                AccountChip(state.casherkPhoto, Modifier.align(Alignment.Top)) { state.openAccount(); scope.launch { state.loadAccountInfo() } }
+            }
+            // سطر حالة الكمبيوتر بعرض الهيدر كله لوحده، عشان مايتكسّرش تحت الزراير
+            if (state.casherkConnected) {
+                Spacer(Modifier.height(6.dp))
+                WindowsStatusChip(state.heartbeat, System.currentTimeMillis(), Modifier.fillMaxWidth())
+            }
+        }
+        }
+        }
+        if (!state.casherkConnected) {
+            Row(
+                Modifier.fillMaxWidth().background(AmberSoft).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LIcon("alert", 16.dp, tint = Ink)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "مش مربوط بجوجل درايف",
+                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { state.openAccount(); scope.launch { state.loadAccountInfo() } }) { Text("اربط", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Ink) }
+            }
+        }
+        state.casherkError?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, modifier = Modifier.padding(12.dp))
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).tourTarget(tour, "content")) {
+            if (state.showAccount) {
+                AccountPage(state, onBack = { state.closeAccount() })
+            } else if (showCmds) {
+                CasherkCmds(state) { showCmds = false }
+            } else if (showAbout) {
+                CasherkAbout(state, sum, onReplayTour = { showAbout = false; tour.start() }) { showAbout = false }
+            } else if (tab == 6) {
+                PurchaseOrdersTab(state, sum)
+            } else if (tab == 7) {
+                StocktakeTab(state, sum)
+            } else if (tab == 8) {
+                CustomersTab(state, sum)
+            } else if (sum == null) {
+                EmptyCasherk(state)
+            } else {
+                when (tab) {
+                    0 -> CasherkOverview(sum) { openLow = true; tab = 1 }
+                    1 -> if (sum.stock.isEmpty()) EmptyLine("مفيش أصناف متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
+                        else CasherkStock(sum, state, openLow)
+                    2 -> if (sum.shifts.isEmpty()) EmptyLine("مفيش ورديات متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
+                        else CasherkShifts(sum.shifts)
+                    3 -> if (sum.expenses.isEmpty()) EmptyLine("مفيش مصروفات متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
+                        else CasherkExpenses(sum.expenses)
+                    4 -> if (sum.deliveries.isEmpty()) EmptyLine("مفيش توصيلات متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
+                        else CasherkDeliveries(sum.deliveries)
+                    else -> if (sum.invoices.isEmpty()) EmptyLine("مفيش فواتير لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
+                        else CasherkInvoices(state, sum)
+                }
+            }
+        }
+
+        // شريط التبويبات في آخر الشاشة: نفس التبويب المختار بنفس لونه، والمحتوى فوقه واخد باقي الشاشة
+        val tabRowScroll = rememberScrollState()
+        Column(Modifier.fillMaxWidth()) {
+            HorizontalDivider(color = CardBorder)
+            Box(Modifier.tourTarget(tour, "cchips")) {
+            Row(
+                Modifier.fillMaxWidth().background(CharcoalHeader).horizontalScroll(tabRowScroll)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val lowN = sum?.stock?.count { it.lowStock } ?: 0
+                val pendN = sum?.deliveries?.count { it.status == "pending" } ?: 0
+                val draftN = state.purchaseOrders.count { it.status == "draft" }
+                val countN = (if (state.stocktakeDraft != null) 1 else 0) + state.stocktakes.count { it.status == "submitted" }
+                val badges = listOf(0, lowN, 0, 0, pendN, 0, draftN, countN, 0)
+                casherkTabs.forEachIndexed { i, t -> NavChip(casherkIcons[i], t, selected = !showAbout && !showCmds && tab == i, red = false, badge = badges[i]) { openLow = false; showAbout = false; showCmds = false; tab = i } }
+                // التبويب المختار يبان كامل: لو آخر تبويب، بنلف الشريط للآخر
+                androidx.compose.runtime.LaunchedEffect(tab, showAbout) {
+                    if (!showAbout && tab >= casherkTabs.lastIndex) {
+                        androidx.compose.runtime.withFrameNanos { }
+                        tabRowScroll.animateScrollTo(tabRowScroll.maxValue)
+                    }
+                }
+                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(40.dp).background(CardBorder))
+                NavChip("@info", "حول", selected = showAbout, red = false, outlined = true) { showAbout = true; showCmds = false }
+            }
+            }
+        }
+    }
+    TourOverlay(tour, TourSteps.casherk, ready = true)
+    }
+}
+
+@Composable
+private fun EmptyCasherk(state: AppState) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text("لسه مفيش بيانات من Odycash", fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "افتح برنامج Odycash على الكمبيوتر وفعّل الربط مع جوجل درايف، وبعد دقايق هتظهر هنا. دوس أيقونة المزامنة اللي فوق جنب صورة الحساب.\n\nلو Odycash شغال ومربوط: تأكد إن الموبايل سجل بنفس حساب جوجل بتاع الكمبيوتر.",
+            fontSize = 16.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** سطر «آخر تحديث من كاشيرك»، وبيحمرّ لو البيانات قديمة (أكتر من 30 دقيقة). */
+@Composable
+private fun FreshnessLine(sum: CasherkSummary?) {
+    val t = sum?.generatedAtMs
+    if (t == null) {
+        Text("مفيش وقت تحديث", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+    val stale = System.currentTimeMillis() - t > 30 * 60_000L
+    val col = if (stale) WarnAmber else OkGreen
+    val txt = (if (stale) "قديمة · " else "محدّثة ") + com.odycash.app.core.Calc.formatClock(t)
+    Row(
+        Modifier.clip(RoundedCornerShape(20.dp)).background(col.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(col))
+        Spacer(Modifier.width(6.dp))
+        Text(txt, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = col, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+    }
+}
+
+// ---------- مكونات صغيرة مشتركة ----------
+
+@Composable
+internal fun SubChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Box(
+        Modifier.heightIn(min = 48.dp).clip(shape)
+            .background(if (selected) BrandOrangeDeep else SurfaceAlt)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface, maxLines = 1, softWrap = false)
+    }
+}
+
+/** زرار كبير (52dp على الأقل) لضعف النظر. */
+@Composable
+internal fun BigTextButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    filled: Boolean = true,
+    color: Color = BrandOrangeDeep,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    val base = modifier.heightIn(min = 52.dp).clip(shape)
+    val m = if (filled) base.background(if (enabled) color else SurfaceAlt) else base.border(BorderStroke(1.dp, CardBorder), shape)
+    Box(
+        (if (enabled) m.clickable(onClick = onClick) else m).padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label, fontSize = 17.sp, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            color = if (filled && enabled) Color.White else if (!enabled) TextMuted else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+internal fun CCard(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier.fillMaxWidth().clip(shape).background(CardBg).border(1.dp, CardBorder, shape).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) { content() }
+}
+
+@Composable
+private fun StatBox(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        modifier.clip(shape).background(CardBg).border(1.dp, CardBorder, shape).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = accent)
+    }
+}
+
+@Composable
+internal fun Pill(text: String, color: Color) {
+    Box(Modifier.clip(RoundedCornerShape(10.dp)).background(color.copy(alpha = 0.18f)).padding(horizontal = 10.dp, vertical = 4.dp)) {
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = color)
+    }
+}
+
+@Composable
+private fun Kv(label: String, value: String, color: Color = Color.Unspecified) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(value, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = color)
+    }
+}
+
+// ---------- نظرة عامة ----------
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun CasherkOverview(s: CasherkSummary, onShowLow: () -> Unit) {
+    val t = s.today
+    var range by remember { mutableStateOf<Pair<java.time.LocalDate, java.time.LocalDate>?>(null) }
+    var showPeriodPicker by remember { mutableStateOf(false) }
+    val days = s.daily.takeLast(14)
+    val avg = if (days.isEmpty()) 0.0 else days.sumOf { it.sales } / days.size
+    val pc = if (avg > 0) Math.round((t.sales / avg - 1) * 100).toInt() else 0
+    val low = s.stock.filter { it.lowStock }
+    val stale = (s.generatedAtMs?.let { System.currentTimeMillis() - it > 30 * 60_000L }) ?: false
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(if (stale) listOf(Color(0xFF5B5F66), Color(0xFF34373C)) else listOf(BrandOrange, HeroEnd))).padding(20.dp),
+            ) {
+                Text(if (stale) "مبيعات النهارده (بيانات قديمة، افتح Odycash على الكمبيوتر)" else "مبيعات النهارده", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = HeroText)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(fmtEgp(t.sales), fontSize = 42.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Spacer(Modifier.width(6.dp))
+                    Text("ج", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = HeroText, modifier = Modifier.padding(bottom = 8.dp))
+                }
+                Spacer(Modifier.height(6.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (avg > 0) HeroPill((if (pc >= 0) "أعلى " else "أقل ") + "${Math.abs(pc)}% من المتوسط")
+                    HeroPill("ربح ${fmtEgp(t.profit)} ج")
+                    HeroPill("${t.invoices} فاتورة")
+                }
+            }
+        }
+        if (low.isNotEmpty()) item {
+            val shape = RoundedCornerShape(20.dp)
+            Row(
+                Modifier.fillMaxWidth().clip(shape).background(DangerRed.copy(alpha = 0.13f)).border(1.5.dp, DangerRed.copy(alpha = 0.6f), shape)
+                    .clickable(onClick = onShowLow).padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.size(46.dp).clip(RoundedCornerShape(14.dp)).background(DangerRed.copy(alpha = 0.2f)), contentAlignment = Alignment.Center) {
+                    LIcon("alert", 26.dp, tint = DangerRed)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("${low.size} أصناف ناقصة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(low.take(3).joinToString("، ") { it.name.substringBefore(" ") }, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+                Text(
+                    "شوف النواقص", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = Color.White,
+                    modifier = Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(DangerRed.copy(alpha = 1f)).padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
+        }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconTile("cash", "كاش (ج)", fmtEgp(t.cash), OkGreen, Modifier.weight(1f))
+                    IconTile("card", "فيزا (ج)", fmtEgp(t.card), androidx.compose.ui.graphics.Color(0xFF60A5FA), Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconTile("clock", "آجل (ج)", fmtEgp(t.credit), WarnAmber, Modifier.weight(1f))
+                    IconTile("undo", "مرتجعات (ج)", fmtEgp(t.returns), DangerRed, Modifier.weight(1f))
+                }
+            }
+        }
+        item { PaySplit(t) }
+        if (days.isNotEmpty()) item { DailyBars(s) }
+        item {
+            val per = range?.let { PeriodFilter.sum(s.daily, it.first, it.second) } ?: s.period
+            val bounds = remember(s.daily) { PeriodFilter.bounds(s.daily) }
+            val title = when {
+                range != null -> "الفترة (${PeriodFilter.show(range!!.first)} → ${PeriodFilter.show(range!!.second)})"
+                s.periodFrom.isNotBlank() -> "الفترة (${s.periodFrom.take(10)} → ${s.periodTo.take(10)})"
+                else -> "الفترة"
+            }
+            CCard(if (bounds != null) Modifier.clickable { showPeriodPicker = true } else Modifier) {
+                Text(title, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(4.dp))
+                Kv("المبيعات", "${fmtEgp(per.sales)} ج", OkGreen)
+                Kv("الربح", "${fmtEgp(per.profit)} ج", BrandOrange)
+                Kv("عدد الفواتير", "${per.invoices}")
+                if (range == null) Kv("مرتجعات", "${fmtEgp(per.returns)} ج", if (per.returns > 0) DangerRed else Color.Unspecified)
+                if (bounds != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("اضغط هنا لتغيير الفترة", fontSize = 14.sp, color = BrandOrange, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+    if (showPeriodPicker) {
+        val b = PeriodFilter.bounds(s.daily)
+        if (b == null) {
+            showPeriodPicker = false
+        } else {
+            PeriodPickerDialog(
+                daily = s.daily,
+                currentFrom = range?.first ?: b.first,
+                currentTo = range?.second ?: b.second,
+                onDismiss = { showPeriodPicker = false },
+                onApply = { f, t2 ->
+                    range = if (f == b.first && t2 == b.second) null else (f to t2)
+                    showPeriodPicker = false
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun HeroPill(text: String) {
+    Text(text, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color.Black.copy(alpha = 0.22f)).padding(horizontal = 12.dp, vertical = 6.dp))
+}
+
+@Composable
+internal fun IconTile(icon: String, label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(20.dp)
+    Column(modifier.clip(shape).background(CardBg).border(1.dp, CardBorder, shape).padding(14.dp)) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(accent.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+            LIcon(icon, 22.dp, tint = accent)
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(value, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PaySplit(t: CSales) {
+    val tot = (t.cash + t.card + t.credit).coerceAtLeast(0.01)
+    val blue = androidx.compose.ui.graphics.Color(0xFF60A5FA)
+    val parts = listOf(Triple("كاش", t.cash, OkGreen), Triple("فيزا", t.card, blue), Triple("آجل", t.credit, WarnAmber))
+    CCard {
+        Text("توزيع طرق الدفع النهارده", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.height(10.dp))
+        Row(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(8.dp)), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+            for ((_, v, c) in parts) if (v > 0) Box(Modifier.weight((v / tot).toFloat()).height(16.dp).background(c))
+        }
+        Spacer(Modifier.height(8.dp))
+        for ((n, v, c) in parts) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).clip(RoundedCornerShape(4.dp)).background(c))
+                Spacer(Modifier.width(8.dp))
+                Text(n, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                Text("${Math.round(v / tot * 100)}%", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DailyBars(s: CasherkSummary) {
+    val days = s.daily.takeLast(14)
+    val max = (days.maxOfOrNull { it.sales } ?: 0.0).coerceAtLeast(1.0)
+    val avg = days.sumOf { it.sales } / days.size.coerceAtLeast(1)
+    CCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LIcon("chart", 24.dp, tint = BrandOrange)
+            Spacer(Modifier.width(10.dp))
+            Text("مبيعات آخر ${days.size} يوم", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+        }
+        Spacer(Modifier.height(8.dp))
+        val lineColor = MaterialTheme.colorScheme.onSurfaceVariant
+        Box(Modifier.fillMaxWidth().height(150.dp)) {
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.Bottom) {
+            days.forEachIndexed { i, d ->
+                val frac = (d.sales / max).toFloat().coerceIn(0.03f, 1f)
+                val today = i == days.lastIndex
+                Box(
+                    Modifier.weight(1f).height((140f * frac).dp).clip(RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 2.dp, bottomEnd = 2.dp))
+                        .background(if (today) BrandOrange else BrandOrange.copy(alpha = 0.35f)),
+                )
+            }
+        }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+            val y = size.height - 140.dp.toPx() * (avg / max).toFloat()
+            drawLine(
+                lineColor, androidx.compose.ui.geometry.Offset(0f, y), androidx.compose.ui.geometry.Offset(size.width, y), strokeWidth = 3f,
+                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(14f, 10f)),
+            )
+        }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            for (d in days) Text(d.date.takeLast(2), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth()) {
+            Text("المتوسط ${fmtEgp(avg)} ج", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+            Text("أعلى يوم ${fmtEgp(max)} ج", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+// ---------- المخزون ----------
+
+@Composable
+private fun CasherkStock(s: CasherkSummary, state: AppState, initialLow: Boolean) {
+    var q by remember { mutableStateOf("") }
+    var lowOnly by remember { mutableStateOf(initialLow) }
+    var busyAdd by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val low = s.lowStock.size
+    val shown = s.stock.filter {
+        (!lowOnly || it.lowStock) && (q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) || it.barcode.contains(q.trim()))
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = q, onValueChange = { q = it }, singleLine = true,
+            placeholder = { Text("دور على صنف أو باركود", fontSize = 16.sp) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            SubChip("الكل (${s.stock.size})", selected = !lowOnly) { lowOnly = false }
+            SubChip("⚠ نواقص ($low)", selected = lowOnly) { lowOnly = true }
+        }
+        NewItemSection(state)
+        if (shown.isEmpty()) {
+            Text("مفيش أصناف تطابق", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(12.dp))
+        }
+        val draft = state.purchaseOrders.filter { it.status == "draft" }.maxByOrNull { it.updatedAt }
+        if (lowOnly) Text(
+            "دوس على + عشان تضيف الصنف لمسودة التوريد" + (draft?.let { " · المسودة فيها ${it.lines.size} صنف" } ?: ""),
+            fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(shown) { i ->
+                val inDraft = draft?.lines?.firstOrNull { it.itemId == i.id }
+                StockRow(i, lowOnly, inDraft) {
+                    if (!busyAdd) scope.launch {
+                        busyAdd = true
+                        val (ok, msg) = state.addShortageToDraft(i)
+                        android.widget.Toast.makeText(context, msg, if (ok) android.widget.Toast.LENGTH_SHORT else android.widget.Toast.LENGTH_LONG).show()
+                        busyAdd = false
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StockRow(i: CItem, showAdd: Boolean, inDraft: com.odycash.app.core.PoLine?, onAdd: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    val accent = if (i.lowStock) DangerRed else OkGreen
+    val level = (if (i.minQty > 0) i.qty / (i.minQty * 2) else if (i.lowStock) 0.2 else 0.8).toFloat().coerceIn(0.04f, 1f)
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(CardBg).border(1.dp, if (i.lowStock) DangerRed.copy(alpha = 0.6f) else CardBorder, shape).padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp)).background(accent.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+            LIcon("box", 26.dp, tint = accent)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(i.name, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Box(Modifier.padding(vertical = 7.dp).fillMaxWidth().height(8.dp).clip(RoundedCornerShape(4.dp)).background(SurfaceAlt)) {
+                Box(Modifier.fillMaxWidth(level).height(8.dp).clip(RoundedCornerShape(4.dp)).background(accent))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(i.qtyText(), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, color = accent)
+                Text("  · ${fmtEgp(i.sellPrice)} ج لل${if (i.isMeasured) Units.display(i.unitWord) else "قطعة"}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (showAdd && inDraft != null) Text("✓ في المسودة: ${fmtQty(inDraft.orderedQty)} ${inDraft.unitLabel}", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = BrandOrange)
+        }
+        if (showAdd) {
+            Spacer(Modifier.width(10.dp))
+            Box(
+                Modifier.size(56.dp).clip(RoundedCornerShape(28.dp)).background(if (inDraft != null) OkGreen else BrandOrangeDeep).clickable(onClick = onAdd),
+                contentAlignment = Alignment.Center,
+            ) { LIcon(if (inDraft != null) "check" else "plus", 28.dp, tint = Color.White, stroke = 2.6f) }
+        }
+    }
+}
+
+// ---------- الورديات ----------
+
+@Composable
+internal fun IconBox(icon: String, tint: Color = Color.Unspecified, size: Int = 48) {
+    val c = if (tint == Color.Unspecified) MaterialTheme.colorScheme.onSurface else tint
+    Box(Modifier.size(size.dp).clip(RoundedCornerShape(14.dp)).background(if (tint == Color.Unspecified) SurfaceAlt else tint.copy(alpha = 0.15f)), contentAlignment = Alignment.Center) {
+        LIcon(icon, (size / 2 + 2).dp, tint = c)
+    }
+}
+
+@Composable
+internal fun Badge(text: String, color: Color, icon: String? = null) {
+    Row(
+        Modifier.clip(RoundedCornerShape(14.dp)).background(color.copy(alpha = 0.16f)).padding(horizontal = 12.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) { LIcon(icon, 16.dp, tint = color, stroke = 2.6f); Spacer(Modifier.width(5.dp)) }
+        Text(text, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = color)
+    }
+}
+
+@Composable
+private fun CasherkShifts(list: List<CShift>) {
+    if (list.isEmpty()) return EmptyLine("مفيش ورديات")
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+        items(list.take(100)) { sh ->
+            CCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(46.dp).clip(RoundedCornerShape(23.dp)).background(SurfaceAlt),
+                        contentAlignment = Alignment.Center,
+                    ) { Text(sh.employee.trim().take(1), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold) }
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(sh.employee, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(sh.start.take(16).replace('T', ' ') + (sh.end?.let { " → " + it.take(16).replace('T', ' ') } ?: ""), fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (sh.end == null) Badge("شغالة", OkGreen) else {
+                        val ok = kotlin.math.abs(sh.diff) < 0.005
+                        Badge(
+                            if (ok) "مطابق" else (if (sh.diff < 0) "عجز " else "زيادة ") + fmtEgp(kotlin.math.abs(sh.diff)) + " ج",
+                            if (ok) OkGreen else if (sh.diff < 0) DangerRed else WarnAmber,
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    MiniStat("المبيعات", "${fmtEgp(sh.sales)} ج", Modifier.weight(1f))
+                    MiniStat("الكاش المتوقع", "${fmtEgp(sh.cashExpected)} ج", Modifier.weight(1f))
+                }
+                if (sh.end != null) Kv("الكاش المعدود", "${fmtEgp(sh.cashCounted)} ج")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(modifier.clip(shape).border(1.dp, CardBorder, shape).padding(12.dp)) {
+        Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+    }
+}
+
+// ---------- المصروفات ----------
+
+@Composable
+private fun CasherkExpenses(list: List<CExpense>) {
+    if (list.isEmpty()) return EmptyLine("مفيش مصروفات")
+    val total = list.sumOf { it.amount }
+    val byCat = list.groupBy { it.category.ifBlank { "غير مصنف" } }.mapValues { e -> e.value.sumOf { it.amount } }.entries.sortedByDescending { it.value }
+    val mx = (byCat.firstOrNull()?.value ?: 1.0).coerceAtLeast(1.0)
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+        item {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFB3261E), Color(0xFF6E1410)))).padding(20.dp),
+            ) {
+                Text("إجمالي المصروفات", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(fmtEgp(total), fontSize = 40.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    Text("  ج", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(bottom = 7.dp))
+                }
+            }
+        }
+        item {
+            CCard {
+                for (e in byCat.take(6)) {
+                    Column(Modifier.padding(vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(e.key, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                            Text("${fmtEgp(e.value)} ج", fontSize = 17.sp, fontWeight = FontWeight.ExtraBold)
+                        }
+                        Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(10.dp).clip(RoundedCornerShape(5.dp)).background(SurfaceAlt)) {
+                            Box(
+                                Modifier.fillMaxWidth((e.value / mx).toFloat().coerceIn(0.03f, 1f)).height(10.dp).clip(RoundedCornerShape(5.dp))
+                                    .background(androidx.compose.ui.graphics.Brush.horizontalGradient(listOf(BrandOrangeDeep, BrandOrange))),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        items(list.take(200)) { x ->
+            CCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBox("wallet", DangerRed)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(x.category.ifBlank { "مصروف" }, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                        Text(x.date.take(10) + if (x.note.isNotBlank()) " · ${x.note}" else "", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text("${fmtEgp(x.amount)} ج", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = DangerRed)
+                }
+            }
+        }
+    }
+}
+
+// ---------- التوصيل ----------
+
+@Composable
+private fun CasherkDeliveries(list: List<CDelivery>) {
+    if (list.isEmpty()) return EmptyLine("مفيش توصيلات")
+    val pending = list.count { it.status == "pending" }
+    val failed = list.count { it.status == "failed" }
+    val loss = list.sumOf { it.lossAmount }
+    LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatBox("مستنية", "$pending", WarnAmber, Modifier.weight(1f))
+                StatBox("فاشلة", "$failed", DangerRed, Modifier.weight(1f))
+                StatBox("خسارة", "${fmtEgp(loss)} ج", DangerRed, Modifier.weight(1f))
+            }
+        }
+        items(list.take(200)) { d ->
+            val (label, color, icon) = when (d.status) {
+                "delivered" -> Triple("اتسلّم", OkGreen, "check")
+                "failed" -> Triple("فشل", DangerRed, "alert")
+                else -> Triple("مستني", WarnAmber, "clock")
+            }
+            CCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBox("truck")
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("فاتورة ${d.invoiceNo}", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("${d.customer} · ${d.date.take(10)}", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Badge(label, color, icon)
+                }
+                Kv("المبلغ", "${fmtEgp(d.amount)} ج")
+                if (d.status == "failed" && d.lossAmount > 0) Kv("الخسارة", "${fmtEgp(d.lossAmount)} ج", DangerRed)
+            }
+        }
+    }
+}
+
+// ---------- الفواتير ----------
+
+@Composable
+private fun CasherkInvoices(state: com.odycash.app.AppState, sum: CasherkSummary) {
+    val list = sum.invoices
+    var q by remember { mutableStateOf("") }
+    var openInv by remember { mutableStateOf<CInvoice?>(null) }
+    val opened = openInv
+    if (opened != null) {
+        InvoiceReceipt(state, sum, opened) { openInv = null }
+        return
+    }
+    val shown = list.filter {
+        val t = q.trim()
+        t.isEmpty() || it.invoiceNo.contains(t) || it.customer.contains(t, ignoreCase = true)
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(
+            value = q, onValueChange = { q = it }, singleLine = true,
+            placeholder = { Text("دور برقم الفاتورة أو اسم العميل", fontSize = 16.sp) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (list.isEmpty()) return@Column EmptyLine("مفيش فواتير")
+        if (shown.isEmpty()) return@Column EmptyLine("مفيش فاتورة تطابق")
+        LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
+        items(shown.take(200)) { inv ->
+            val (payLabel, payColor) = when {
+                inv.payment == "credit" && inv.settled -> "اتسدّد" to OkGreen
+                inv.payment == "credit" -> "آجل" to DangerRed
+                inv.payment == "cash" -> "كاش" to OkGreen
+                inv.payment == "visa" || inv.payment == "card" -> "فيزا" to WarnAmber
+                inv.payment == "vodafone" -> "فودافون كاش" to BrandOrange
+                inv.payment == "instapay" -> "إنستاباي" to WarnAmber
+                else -> inv.payment to MaterialTheme.colorScheme.onSurfaceVariant
+            }
+            CCard(Modifier.clickable { openInv = inv }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconBox("receipt")
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("فاتورة ${inv.invoiceNo}", fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            "${inv.date.take(16).replace('T', ' ')} · ${inv.employee}" + (if (inv.customer.isNotBlank()) " · ${inv.customer}" else ""),
+                            fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (inv.payment == "credit" && !inv.settled && inv.remaining > 0.005) {
+                            Text("باقي ${fmtEgp(inv.remaining)} ج", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = DangerRed)
+                        }
+                    }
+                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("${fmtEgp(inv.total)} ج", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = OkGreen)
+                        Text(payLabel, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = payColor, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(payColor.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 2.dp))
+                    }
+                }
+                if (inv.lines.isNotEmpty()) {
+                    Text("دوس لعرض الفاتورة بشكل الإيصال", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        }
+    }
+}
+
+@Composable
+internal fun EmptyLine(text: String) {
+    Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.TopCenter) {
+        Text(text, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** يحوّل الأرقام العربية-الهندية لإنجليزية ويقبل الفاصلة العربية/العادية كنقطة عشرية. */
+internal fun parseNum(s: String): Double? {
+    val sb = StringBuilder()
+    for (ch in s.trim()) {
+        sb.append(
+            when (ch) {
+                in '٠'..'٩' -> '0' + (ch - '٠')
+                '٫', ',', '،' -> '.'
+                else -> ch
+            },
+        )
+    }
+    return sb.toString().toDoubleOrNull()
+}
+
+/** شاشة ربط كاشيرك (تسجيل دخول جوجل الثاني). بتتستخدم في شاشة كاشيرك وشاشة التوريد. */
+@Composable
+internal fun CasherkConnectCard(state: AppState, onBack: (() -> Unit)?) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+        Column(Modifier.fillMaxSize()) {
+        if (onBack != null) BigTextButton("رجوع", onClick = onBack, filled = false, modifier = Modifier.widthIn(min = 92.dp).padding(vertical = 8.dp))
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("ربط Odycash", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "اربط حساب جوجل بتاع Odycash عشان تشوف المبيعات والمخزون والورديات وتعمل طلبات التوريد.",
+                fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(16.dp))
+            state.casherkError?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 16.sp, modifier = Modifier.padding(bottom = 10.dp)) }
+            if (state.casherkAuth == null) Text("ربط Odycash مش متظبط في النسخة دي من التطبيق.", fontSize = 16.sp, color = MaterialTheme.colorScheme.error) else BigTextButton(
+                if (state.casherkBusy) "بيربط…" else "ربط Odycash", enabled = !state.casherkBusy,
+                onClick = { scope.launch { state.connectCasherk(context) } }, modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/** زرار المزامنة الظاهر في شريط كاشيرك العلوي: مزامنة كاملة من درايف (مش بس اللي اتغيّر)، مش بس السحب لتحت. */
+@Composable
+internal fun RefreshButton(busy: Boolean, compact: Boolean = false, label: String = "تحديث", onClick: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        Modifier.heightIn(min = 48.dp).clip(shape).background(SurfaceAlt).border(1.dp, CardBorder, shape)
+            .clickable(enabled = !busy, onClick = onClick)
+            .then(if (compact) Modifier.semantics(mergeDescendants = true) { this.contentDescription = label } else Modifier)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        else LIcon("refresh", 20.dp)
+        if (!compact) {
+            Spacer(Modifier.width(7.dp))
+            Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** النظام قافل الحركة؟ (reduce motion) — لو أيوة الشاشة بتظهر على طول من غير أي حركة. */
+private fun reducedMotion(context: android.content.Context): Boolean = try {
+    if (android.os.Build.VERSION.SDK_INT >= 26) !android.animation.ValueAnimator.areAnimatorsEnabled()
+    else android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+} catch (t: Throwable) {
+    false
+}
+
+/** شاشة الاختيار: كارتين كبار، والتطبيق بيفتح عليها كل مرة. */
+@Composable
+fun ModeChooser(state: AppState) {
+    var showAbout by remember { mutableStateOf(false) }
+    // صفحة الوضع هي الجذر: الرجوع هنا مش بيقفل التطبيق من أول ضغطة
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var lastBackAt by remember { mutableStateOf(0L) }
+    androidx.activity.compose.BackHandler(enabled = true) {
+        if (showAbout) {
+            showAbout = false
+        } else {
+            val now = System.currentTimeMillis()
+            if (now - lastBackAt <= 2_000L) {
+                var c: android.content.Context? = context
+                while (c is android.content.ContextWrapper && c !is android.app.Activity) c = c.baseContext
+                (c as? android.app.Activity)?.finish()
+            } else {
+                lastBackAt = now
+                Toast.makeText(context, "اضغط رجوع تاني لو عايز تقفل التطبيق", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    if (showAbout) {
+        AboutScreen(state, onBack = { showAbout = false })
+        return
+    }
+    val sum = state.casherk
+    // دخول الشاشة: الشعار الأول، وبعده الكارت، وبعده اللي جوّاه. مرة واحدة، وما بيتكررش.
+    // لو النظام قافل الحركة (reduce motion) الشاشة بتظهر على طول من غير أي حركة.
+    val motion = remember { !reducedMotion(context) }
+    val logoIn = remember { androidx.compose.animation.core.Animatable(if (motion) 0f else 1f) }
+    val cardIn = remember { androidx.compose.animation.core.Animatable(if (motion) 0f else 1f) }
+    val innerIn = remember { androidx.compose.animation.core.Animatable(if (motion) 0f else 1f) }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (!motion) return@LaunchedEffect
+        launch {
+            logoIn.animateTo(1f, androidx.compose.animation.core.tween(170, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+        }
+        kotlinx.coroutines.delay(110)
+        launch {
+            cardIn.animateTo(1f, androidx.compose.animation.core.tween(210, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+        }
+        kotlinx.coroutines.delay(150)
+        launch {
+            innerIn.animateTo(1f, androidx.compose.animation.core.tween(180, easing = androidx.compose.animation.core.LinearOutSlowInEasing))
+        }
+    }
+    Column(
+        Modifier.fillMaxSize().background(Charcoal).verticalScroll(rememberScrollState()).padding(horizontal = 10.dp, vertical = 28.dp),
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val chips = buildList {
+            if (state.casherkConnected && sum != null) {
+                add("مبيعات النهارده ${fmtEgp(sum.today.sales)} ج")
+                val low = sum.stock.count { it.lowStock }
+                if (low > 0) add("$low نواقص")
+            }
+        }
+        ModeCard(
+            "store", "اودي كاش", "المبيعات والمخزون والورديات والتوريد",
+            listOf(BrandOrange, HeroEnd), chips, state.mode == "casherk", state.casherkConnected,
+            logoIn.value, cardIn.value, innerIn.value,
+        ) { state.chooseMode("casherk") }
+        Spacer(Modifier.height(16.dp))
+        // صفحة حول (الإصدار + الاشتراك + التواصل + التجديد) بقت هنا بدل تبويب في الشاشات
+        androidx.compose.material3.OutlinedButton(
+            onClick = { showAbout = true },
+            modifier = Modifier.fillMaxWidth().height(52.dp),
+        ) { Text("حول التطبيق", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
+    }
+}
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun ModeCard(icon: String, title: String, sub: String, grad: List<Color>, chips: List<String>, last: Boolean, linked: Boolean, logoIn: Float, cardIn: Float, innerIn: Float, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(28.dp)
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = 280.dp)
+            // دخول الكارت: شفافية وتكبير بسيط. الحواف مش بتتحرك، فالضغط شغال من أول لحظة.
+            .graphicsLayer { alpha = cardIn; scaleX = 0.97f + 0.03f * cardIn; scaleY = 0.97f + 0.03f * cardIn; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.5f) }
+            .clip(shape).background(CardBg)
+            .border(if (last) 2.dp else 1.dp, if (last) BrandOrange else CardBorder, shape)
+            .clickable(onClick = onClick).padding(22.dp),
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .graphicsLayer { alpha = innerIn; translationY = (1f - innerIn) * 6f },
+        ) {
+            // شعار التطبيق في نص الكارت فوق العنوان
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(com.odycash.app.R.drawable.launch_logo),
+                    contentDescription = "اودي كاش",
+                    modifier = Modifier.size(140.dp)
+                        .graphicsLayer { alpha = logoIn; scaleX = 0.92f + 0.08f * logoIn; scaleY = 0.92f + 0.08f * logoIn },
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+            // الاسم تحت الشعار على نفس محوره، مش جانب السهم
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(title, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            Spacer(Modifier.height(6.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Text(sub, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(if (linked) OkGreen else MaterialTheme.colorScheme.onSurfaceVariant))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (linked) "مربوط" else "غير مربوط",
+                    fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                    color = if (linked) OkGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (chips.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    chips.forEach {
+                        Text(it, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(SurfaceAlt).padding(horizontal = 12.dp, vertical = 6.dp))
+                    }
+                }
+            }
+        }
+        Box(Modifier.align(Alignment.CenterStart).size(44.dp).clip(RoundedCornerShape(22.dp)).background(SurfaceAlt), contentAlignment = Alignment.Center) {
+            LIcon("chev", 24.dp, stroke = 2.4f)
+        }
+    }
+}

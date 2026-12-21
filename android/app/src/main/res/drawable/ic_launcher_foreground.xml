@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- مربع برتقالي بحواف دائرية على فحمي، وجواه علامة المحل -->
+    <path
+        android:fillColor="#D95D0F"
+        android:pathData="M43,27 L65,27 A16,16 0 0 1 81,43 L81,65 A16,16 0 0 1 65,81 L43,81 A16,16 0 0 1 27,65 L27,43 A16,16 0 0 1 43,27 Z" />
+    <!-- المحل: مظلة + واجهة وباب -->
+    <group android:translateX="-13">
+    <path
+        android:fillColor="#121417"
+        android:fillType="evenOdd"
+        android:pathData="M57,41 L77,41 L79,48 L55,48 Z M59,50 L75,50 L75,67 L59,67 Z M65.5,56 L68.5,56 L68.5,67 L65.5,67 Z" />
+    </group>
+</vector>
