@@ -45,3 +45,5 @@ STATE OF THIS SNAPSHOT
 KNOWN OPEN ITEMS (unchanged in this snapshot, not fixed here)
 - drive_config.xml is intentionally empty in the public repo; real values come from GitHub Secrets at build time.
   as plain resources.
+
+- Build with Google sign-in secrets (CASHERK_CLIENT_ID / CASHERK_CLIENT_SECRET) configured in repo Secrets.
