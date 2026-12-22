@@ -528,10 +528,10 @@ class AppState(context: Context) {
      * يبعت طلب صنف جديد لكاشيرك: ملف casherk-newitem-<uuid>.json بحالة submitted (اسم + باركود بس).
      * يرجع null لو نجح، أو رسالة الخطأ.
      */
-    suspend fun submitNewItem(name: String, barcode: String): String? {
+    suspend fun submitNewItem(name: String, barcode: String, qty: Double? = null, sellPrice: Double? = null, buyPrice: Double? = null): String? {
         val d = casherkDrive ?: return "ربط Odycash مش متظبط"
         if (name.isBlank()) return "اكتب اسم الصنف الأول"
-        val req = NewItemRequest.new(name, barcode)
+        val req = NewItemRequest.new(name, barcode, qty, sellPrice, buyPrice)
         val res = withContext(Dispatchers.IO) {
             runCatching {
                 val fid = d.createNewItem(req.id, req.toJson().toString(2))

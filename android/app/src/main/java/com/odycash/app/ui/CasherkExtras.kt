@@ -55,8 +55,19 @@ fun NewItemSection(state: AppState) {
     var barcode by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
+    var scanning by remember { mutableStateOf(false) }
+
+    if (scanning) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { scanning = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            androidx.compose.material3.Surface(Modifier.fillMaxSize()) { ScanRegisterScreen(state) { scanning = false } }
+        }
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        BigTextButton("مسح وتسجيل أصناف بالكاميرا", onClick = { scanning = true }, modifier = Modifier.fillMaxWidth())
         BigTextButton("+ طلب صنف جديد", onClick = { show = true }, filled = false, modifier = Modifier.fillMaxWidth())
         msg?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
         val recent = state.newItems.take(3)

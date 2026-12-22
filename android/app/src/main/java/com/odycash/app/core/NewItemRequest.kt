@@ -22,6 +22,10 @@ data class NewItemRequest(
     val note: String,
     val driveId: String? = null,
     val raw: JSONObject = JSONObject(),
+    /** اختياري: الكمية وسعر البيع وسعر الشراء (لو الصنف اتسجل بالمسح). */
+    val qty: Double? = null,
+    val sellPrice: Double? = null,
+    val buyPrice: Double? = null,
 ) {
     val statusLabel: String
         get() = when (status) {
@@ -44,6 +48,9 @@ data class NewItemRequest(
         o.put("rev", rev)
         o.put("status", status)
         o.put("note", note)
+        qty?.let { o.put("qty", it) }
+        sellPrice?.let { o.put("sellPrice", it) }
+        buyPrice?.let { o.put("buyPrice", it) }
         return o
     }
 
@@ -55,12 +62,13 @@ data class NewItemRequest(
             return "NI-" + OffsetDateTime.now(ZoneId.of("Africa/Cairo")).format(f) + "-" + id.takeLast(2).uppercase()
         }
 
-        fun new(name: String, barcode: String): NewItemRequest {
+        fun new(name: String, barcode: String, qty: Double? = null, sellPrice: Double? = null, buyPrice: Double? = null): NewItemRequest {
             val id = java.util.UUID.randomUUID().toString()
             val now = nowIso()
             return NewItemRequest(
                 id = id, number = makeNumber(id), name = name.trim(), barcode = barcode.trim(),
                 createdAt = now, updatedAt = now, createdBy = "android", rev = 1, status = "submitted", note = "",
+                qty = qty, sellPrice = sellPrice, buyPrice = buyPrice,
             )
         }
 
@@ -78,6 +86,9 @@ data class NewItemRequest(
                 status = if (st == "draft") "submitted" else st,
                 note = o.optString("note"),
                 raw = o,
+                qty = if (o.has("qty") && !o.isNull("qty")) o.optDouble("qty") else null,
+                sellPrice = if (o.has("sellPrice") && !o.isNull("sellPrice")) o.optDouble("sellPrice") else null,
+                buyPrice = if (o.has("buyPrice") && !o.isNull("buyPrice")) o.optDouble("buyPrice") else null,
             )
         }
 
