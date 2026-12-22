@@ -14,7 +14,9 @@ import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 data class AppData(val schema: Int = 1, val shopName: String = "", val activityId: String = "", val items: List<com.amr3d.odycash.model.StockItem> = emptyList(),
     val allowSellBelowStock: Boolean = false, val log: List<com.amr3d.odycash.model.LogEntry> = emptyList(),
     val setupDone: Boolean = false, val features: com.amr3d.odycash.model.Features = com.amr3d.odycash.model.Features(),
-    val suppliers: List<com.amr3d.odycash.model.Supplier> = emptyList(), val purchases: List<com.amr3d.odycash.model.Purchase> = emptyList())
+    val suppliers: List<com.amr3d.odycash.model.Supplier> = emptyList(), val purchases: List<com.amr3d.odycash.model.Purchase> = emptyList(),
+    /** أصناف مسجّلة من الموبايل مستنية مراجعة المدير + أرقام اللي اتراجع منها (عشان ما تتكررش). */
+    val inbox: List<com.amr3d.odycash.model.MobileRequest> = emptyList(), val importedIds: List<String> = emptyList())
 
 data class Loaded(val data: AppData, val restoredFromBackup: Boolean)
 

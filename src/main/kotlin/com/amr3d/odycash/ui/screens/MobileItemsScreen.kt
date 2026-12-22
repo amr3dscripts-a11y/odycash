@@ -1,0 +1,71 @@
+package com.amr3d.odycash.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.amr3d.odycash.AppModel
+import com.amr3d.odycash.core.MobileImport
+import java.io.File
+import javax.swing.JFileChooser
+
+/** أصناف اتسجلت من الموبايل: المدير يراجعها قبل ما تدخل المخزون. */
+@Composable
+fun MobileItemsScreen(model: AppModel) {
+    var msg by remember { mutableStateOf<String?>(null) }
+    val inbox = model.data.inbox
+    val known = model.data.items.mapNotNull { it.barcode.ifBlank { null } }.toSet()
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("أصناف من الموبايل", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            OutlinedButton({
+                val ch = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "اختار الفولدر اللي فيه ملفات الأصناف" }
+                if (ch.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                    val found = MobileImport.readFolder(File(ch.selectedFile.path))
+                    val n = model.addToInbox(found)
+                    msg = if (found.isEmpty()) "مفيش ملفات أصناف في الفولدر ده" else if (n == 0) "مفيش أصناف جديدة (اللي في الفولدر اتراجع أو موجود تحت)" else "اتضاف $n صنف للمراجعة"
+                }
+            }) { Text("استيراد من فولدر") }
+            Button(
+                onClick = {
+                    val r = model.approveRequests(inbox.filter { it.barcode.isBlank() || it.barcode !in known }.map { it.id }.toSet())
+                    msg = "اتضاف ${r.added} صنف جديد"
+                },
+                enabled = inbox.any { it.barcode.isBlank() || it.barcode !in known },
+            ) { Text("اعتماد الكل") }
+        }
+        msg?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
+        model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+            if (inbox.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("مفيش أصناف مستنية. اعمل «استيراد من فولدر» لملفات الموبايل.")
+            } else LazyColumn(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(inbox, key = { it.id }) { r ->
+                    val dup = r.barcode.isNotBlank() && r.barcode in known
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.weight(1f)) {
+                            Text(r.name, fontWeight = FontWeight.Bold)
+                            Text(buildString {
+                                if (r.barcode.isNotBlank()) append(r.barcode).append(" · ")
+                                append("الكمية ").append(r.qty.ifBlank { "-" })
+                                append(" · بيع ").append(r.sell.ifBlank { "-" })
+                                append(" · شراء ").append(r.buy.ifBlank { "-" })
+                            }, style = MaterialTheme.typography.bodySmall)
+                            if (dup) Text("موجود بالفعل في الأصناف: هيتخطى", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton({ model.rejectRequests(setOf(r.id)) }) { Text("رفض") }
+                        Button({ val x = model.approveRequests(setOf(r.id)); msg = if (x.added > 0) "اتضاف: ${r.name}" else "${r.name} موجود بالفعل، اتشال من القايمة" }) { Text("اعتماد") }
+                    }
+                    HorizontalDivider()
+                }
+            }
+        }
+    }
+}

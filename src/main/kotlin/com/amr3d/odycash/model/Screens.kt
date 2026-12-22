@@ -22,7 +22,7 @@ object Screens {
         Screen("delivery", "التوصيل", "sale", setOf("super", "rest")),
         Screen("stock", "المخزون", "stock"),
         Screen("transfer", "نقل بين المخزن والمحل", "stock", needs = "warehouse"),
-        Screen("stocktake", "الجرد", "stock"),
+        Screen("stocktake", "الجرد", "stock"), Screen("mobile-items", "أصناف من الموبايل", "stock"),
         Screen("dead", "الراكد", "stock", setOf("super", "cloth")),
         Screen("price-raise", "رفع الأسعار", "stock"), Screen("offers", "العروض", "stock"),
         Screen("receive", "استلام بضاعة", "supply"), Screen("purchases", "المشتريات", "supply"),
@@ -39,5 +39,5 @@ object Screens {
     }
     /** الصفحات اللي اتبنت فعلًا. الباقي بيظهر "في الطريق". */
     fun isBuilt(activityId: String, screenId: String) = (screenId == "sale" && activityId == "super") ||
-        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer")
+        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer", "mobile-items")
 }

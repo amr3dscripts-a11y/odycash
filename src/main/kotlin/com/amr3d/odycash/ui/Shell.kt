@@ -56,6 +56,7 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "receive" -> com.amr3d.odycash.ui.screens.ReceiveScreen(activity, model)
                     "suppliers" -> com.amr3d.odycash.ui.screens.SuppliersScreen(model)
                     "transfer" -> com.amr3d.odycash.ui.screens.TransferScreen(model)
+                    "mobile-items" -> com.amr3d.odycash.ui.screens.MobileItemsScreen(model)
                     else -> Placeholder(current)
                 } else Placeholder(current)
             }

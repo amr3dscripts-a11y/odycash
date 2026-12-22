@@ -1,0 +1,10 @@
+package com.amr3d.odycash.model
+
+import kotlinx.serialization.Serializable
+
+/** طلب صنف جاي من تطبيق الموبايل. الكمية والأسعار نصوص زي ما اتبعتت (بتتحوّل لقروش/ألف وقت الاعتماد). */
+@Serializable
+data class MobileRequest(
+    val id: String, val name: String, val barcode: String = "",
+    val qty: String = "", val sell: String = "", val buy: String = "", val at: Long = 0,
+)

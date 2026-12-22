@@ -4,10 +4,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.amr3d.odycash.core.Line
+import com.amr3d.odycash.core.MobileImport
 import com.amr3d.odycash.data.AppData
 import com.amr3d.odycash.data.Loaded
 import com.amr3d.odycash.data.Store
 import com.amr3d.odycash.model.*
+
+data class InboxResult(val added: Int, val duplicates: Int)
 
 data class RecvLine(val itemId: String, val qtyMilli: Long, val costTotal: Long, val toWarehouse: Boolean)
 
@@ -40,6 +43,33 @@ class AppModel(private val store: Store, initial: Loaded) {
             }
         }
         d.copy(items = items, log = d.log + extra)
+    }
+
+    /** يحط الطلبات الجديدة في «أصناف من الموبايل» (من غير ما يلمس المخزون). اللي اتراجع قبل كده أو موجود في القايمة بيتتخطى. بيرجّع عدد الجديد. */
+    fun addToInbox(reqs: List<MobileRequest>): Int {
+        val known = data.inbox.map { it.id }.toSet() + data.importedIds
+        val fresh = reqs.distinctBy { it.id }.filter { it.id !in known }
+        if (fresh.isEmpty()) return 0
+        return if (update { it.copy(inbox = it.inbox + fresh) }) fresh.size else 0
+    }
+    /** اعتماد الطلبات: الجديد يدخل المخزون بكميته وأسعاره، واللي باركوده موجود بيتخطى (رصيده الحالي هو الصح). */
+    fun approveRequests(ids: Set<String>): InboxResult {
+        var added = 0; var dup = 0
+        val ok = update { d ->
+            val now = System.currentTimeMillis()
+            val picked = d.inbox.filter { it.id in ids }
+            var items = d.items
+            picked.forEach { r ->
+                if (r.barcode.isNotBlank() && items.any { it.barcode == r.barcode }) dup++
+                else { items = items + MobileImport.toItem(r, now); added++ }
+            }
+            if (picked.isEmpty()) d else d.copy(items = items, inbox = d.inbox.filter { it.id !in ids }, importedIds = d.importedIds + picked.map { it.id },
+                log = d.log + LogEntry(now, "أحمد", "اعتماد أصناف من الموبايل: $added جديد" + if (dup > 0) " و$dup موجود بالفعل" else ""))
+        }
+        return if (ok) InboxResult(added, dup) else InboxResult(0, 0)
+    }
+    fun rejectRequests(ids: Set<String>): Boolean = update { d ->
+        d.copy(inbox = d.inbox.filter { it.id !in ids }, importedIds = d.importedIds + d.inbox.filter { it.id in ids }.map { it.id })
     }
 
     fun addSupplier(name: String, phone: String = ""): Supplier? {
