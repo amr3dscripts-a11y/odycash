@@ -255,6 +255,17 @@ private fun EmptyCasherk(state: AppState) {
             fontSize = 16.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        Spacer(Modifier.height(20.dp))
+        var scanning by remember { mutableStateOf(false) }
+        BigTextButton("مسح وتسجيل أصناف بالكاميرا", onClick = { scanning = true }, modifier = Modifier.fillMaxWidth())
+        if (scanning) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { scanning = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) { ScanRegisterScreen(state) { scanning = false } }
+            }
+        }
     }
 }
 
