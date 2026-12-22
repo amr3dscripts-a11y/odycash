@@ -61,6 +61,8 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     var msg by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(0) }
     val found = remember(code, stock) { if (code.isBlank()) null else stock.firstOrNull { it.barcode == code } }
+    // صنف اتبعت من الموبايل قبل كده (الكمبيوتر لسه ما ردّش عليه): ما نبعتوش تاني.
+    val sentBefore = remember(code, state.newItems) { if (code.isBlank()) null else state.newItems.firstOrNull { it.barcode == code } }
     val focus = remember { FocusRequester() }
 
     fun reset() { code = ""; name = ""; qty = ""; sell = ""; buy = ""; msg = null }
@@ -138,6 +140,14 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                             BigTextButton("حفظ العدّ", onClick = { saveCount(found.id, found.name, found.barcode, found.perPack.toDouble()) }, modifier = Modifier.weight(1f))
                         }
                     }
+                } else if (sentBefore != null) {
+                    CCard {
+                        Text("اتسجّل قبل كده من الموبايل", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = OkGreen)
+                        Text(sentBefore.name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                        sentBefore.qty?.let { q -> Text("العدد: ${if (q % 1.0 == 0.0) q.toLong().toString() else q.toString()}", fontSize = 16.sp) }
+                        Text(code, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    BigTextButton("تخطي", onClick = { reset() }, modifier = Modifier.fillMaxWidth())
                 } else {
                     Text("صنف جديد: $code", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = BrandOrange)
                     OutlinedTextField(
