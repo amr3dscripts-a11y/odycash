@@ -57,6 +57,8 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     var qty by remember { mutableStateOf("") }
     var sell by remember { mutableStateOf("") }
     var buy by remember { mutableStateOf("") }
+    var place by remember { mutableStateOf("shop") }
+    val hasWarehouse = state.casherk?.caps?.contains("warehouse") == true
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(0) }
@@ -65,7 +67,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     val sentBefore = remember(code, state.newItems) { if (code.isBlank()) null else state.newItems.firstOrNull { it.barcode == code } }
     val focus = remember { FocusRequester() }
 
-    fun reset() { code = ""; name = ""; qty = ""; sell = ""; buy = ""; msg = null }
+    fun reset() { code = ""; name = ""; qty = ""; sell = ""; buy = ""; place = "shop"; msg = null }
 
     LaunchedEffect(code) {
         if (code.isNotBlank()) { delay(200); runCatching { focus.requestFocus() } }
@@ -76,7 +78,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
         if (name.isBlank()) { Toast.makeText(context, "اكتب اسم الصنف الأول", Toast.LENGTH_LONG).show(); return }
         scope.launch {
             busy = true
-            val err = state.submitNewItem(name.trim(), code, num(qty), num(sell), num(buy))
+            val err = state.submitNewItem(name.trim(), code, num(qty), num(sell), num(buy), if (hasWarehouse) place else null)
             busy = false
             if (err != null) msg = err else {
                 done++
@@ -156,6 +158,13 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                         label = { Text("اسم الصنف") },
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
+                    if (hasWarehouse) {
+                        Text("الكمية دي رايحة فين؟", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BigTextButton("المحل", onClick = { place = "shop" }, filled = place == "shop", modifier = Modifier.weight(1f))
+                            BigTextButton("المخزن", onClick = { place = "warehouse" }, filled = place == "warehouse", modifier = Modifier.weight(1f))
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = qty, onValueChange = { qty = it }, singleLine = true,

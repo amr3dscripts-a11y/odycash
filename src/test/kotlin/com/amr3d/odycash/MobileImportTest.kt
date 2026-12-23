@@ -34,6 +34,23 @@ class MobileImportTest {
         assertEquals(2, m.data.items.size); assertEquals(5000, m.data.items.first { it.id == "old" }.qtyMilli)
         assertTrue(m.data.inbox.isEmpty())
     }
+    @Test fun warehousePlaceGoesToWarehouseOnlyWhenFeatureIsOn() {
+        val on = AppModel(Store(Files.createTempDirectory("ody-w").toFile()), Loaded(AppData(features = com.amr3d.odycash.model.Features(warehouse = true)), false))
+        val off = model()
+        val r = MobileImport.parse(json("id-dddddd", "مخزني", "444", ",\"place\":\"warehouse\""))!!
+        on.addToInbox(listOf(r)); on.approveRequests(setOf(r.id))
+        assertEquals(10_000, on.data.items.single().warehouseMilli); assertEquals(0, on.data.items.single().qtyMilli)
+        off.addToInbox(listOf(r)); off.approveRequests(setOf(r.id))
+        assertEquals(10_000, off.data.items.single().qtyMilli); assertEquals(0, off.data.items.single().warehouseMilli)
+    }
+    @Test fun editedRequestIsWhatGetsApproved() {
+        val m = model()
+        val r = MobileImport.parse(json("id-eeeeee", "اسم غلط", "555"))!!
+        m.addToInbox(listOf(r))
+        m.editRequest(r.copy(name = "الاسم الصح", sell = "20", qty = "3"))
+        m.approveRequests(setOf(r.id))
+        val i = m.data.items.single(); assertEquals("الاسم الصح", i.name); assertEquals(2000, i.price); assertEquals(3000, i.qtyMilli)
+    }
     @Test fun sameRequestIsNotImportedTwice() {
         val m = model()
         val a = MobileImport.parse(json("id-cccccc", "صنف", "333"))!!

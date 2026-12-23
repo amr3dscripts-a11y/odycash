@@ -61,13 +61,18 @@ class AppModel(private val store: Store, initial: Loaded) {
             var items = d.items
             picked.forEach { r ->
                 if (r.barcode.isNotBlank() && items.any { it.barcode == r.barcode }) dup++
-                else { items = items + MobileImport.toItem(r, now); added++ }
+                else {
+                    val r2 = if (r.place == "warehouse" && !d.features.warehouse) r.copy(place = "shop") else r
+                    items = items + MobileImport.toItem(r2, now); added++
+                }
             }
             if (picked.isEmpty()) d else d.copy(items = items, inbox = d.inbox.filter { it.id !in ids }, importedIds = d.importedIds + picked.map { it.id },
                 log = d.log + LogEntry(now, "أحمد", "اعتماد أصناف من الموبايل: $added جديد" + if (dup > 0) " و$dup موجود بالفعل" else ""))
         }
         return if (ok) InboxResult(added, dup) else InboxResult(0, 0)
     }
+    /** تعديل طلب مستني قبل اعتماده (الاسم/الباركود/الكمية/الأسعار/المكان). */
+    fun editRequest(x: MobileRequest): Boolean = update { d -> d.copy(inbox = d.inbox.map { if (it.id == x.id) x else it }) }
     fun rejectRequests(ids: Set<String>): Boolean = update { d ->
         d.copy(inbox = d.inbox.filter { it.id !in ids }, importedIds = d.importedIds + d.inbox.filter { it.id in ids }.map { it.id })
     }

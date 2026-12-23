@@ -66,22 +66,38 @@ fun NewItemSection(state: AppState) {
         }
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        BigTextButton("مسح وتسجيل أصناف بالكاميرا", onClick = { scanning = true }, modifier = Modifier.fillMaxWidth())
-        BigTextButton("+ طلب صنف جديد", onClick = { show = true }, filled = false, modifier = Modifier.fillMaxWidth())
-        msg?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-        val recent = state.newItems.take(3)
-        if (recent.isNotEmpty()) {
-            for (r in recent) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(r.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        if (r.barcode.isNotBlank()) Text(r.barcode, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Pill(r.statusLabel, when (r.status) { "submitted" -> WarnAmber; "added" -> OkGreen; else -> TextMuted })
-                }
+    var showList by remember { mutableStateOf(false) }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigTextButton("مسح وتسجيل", onClick = { scanning = true }, modifier = Modifier.weight(1f))
+            BigTextButton("+ يدوي", onClick = { show = true }, filled = false, modifier = Modifier.weight(1f))
+            if (state.newItems.isNotEmpty()) {
+                val waiting = state.newItems.count { it.status == "submitted" }
+                BigTextButton("طلباتي (${state.newItems.size})" + if (waiting > 0) " · $waiting" else "", onClick = { showList = true }, filled = false, modifier = Modifier.weight(1f))
             }
         }
+        msg?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, fontWeight = FontWeight.Bold) }
+    }
+
+    if (showList) {
+        AlertDialog(
+            onDismissRequest = { showList = false },
+            title = { Text("الأصناف اللي سجلتها", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold) },
+            text = {
+                androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(state.newItems) { r ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(r.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                                if (r.barcode.isNotBlank()) Text(r.barcode, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Pill(r.statusLabel, when (r.status) { "submitted" -> WarnAmber; "added" -> OkGreen; else -> TextMuted })
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showList = false }) { Text("تمام", fontSize = 17.sp, fontWeight = FontWeight.Bold) } },
+        )
     }
 
     if (show) {

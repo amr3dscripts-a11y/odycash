@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.amr3d.odycash.AppModel
 import com.amr3d.odycash.core.MobileImport
 import com.amr3d.odycash.google.GoogleSync
+import com.amr3d.odycash.model.MobileRequest
 import kotlinx.coroutines.launch
 import java.io.File
 import javax.swing.JFileChooser
@@ -23,6 +24,8 @@ import javax.swing.JFileChooser
 fun MobileItemsScreen(model: AppModel) {
     var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    var editing by remember { mutableStateOf<MobileRequest?>(null) }
+    editing?.let { e -> EditRequestDialog(e, model.data.features.warehouse, onSave = { x -> model.editRequest(x); editing = null }, onDismiss = { editing = null }) }
     fun after(ids: Collection<String>, st: String) { GoogleSync.enqueue(ids, st); if (GoogleSync.linked) scope.launch { GoogleSync.syncNow(model) } }
     val inbox = model.data.inbox
     val known = model.data.items.mapNotNull { it.barcode.ifBlank { null } }.toSet()
@@ -65,9 +68,11 @@ fun MobileItemsScreen(model: AppModel) {
                                 append("الكمية ").append(r.qty.ifBlank { "-" })
                                 append(" · بيع ").append(r.sell.ifBlank { "-" })
                                 append(" · شراء ").append(r.buy.ifBlank { "-" })
+                                if (r.place == "warehouse" && model.data.features.warehouse) append(" · للمخزن")
                             }, style = MaterialTheme.typography.bodySmall)
                             if (dup) Text("موجود بالفعل في الأصناف: هيتخطى", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
+                        TextButton({ editing = r }) { Text("تعديل") }
                         TextButton({ model.rejectRequests(setOf(r.id)); after(setOf(r.id), "discarded") }) { Text("رفض") }
                         Button({ val x = model.approveRequests(setOf(r.id)); after(setOf(r.id), "added"); msg = if (x.added > 0) "اتضاف: ${r.name}" else "${r.name} موجود بالفعل، اتشال من القايمة" }) { Text("اعتماد") }
                     }
@@ -76,4 +81,37 @@ fun MobileItemsScreen(model: AppModel) {
             }
         }
     }
+}
+
+@Composable
+private fun EditRequestDialog(r: MobileRequest, warehouseOn: Boolean, onSave: (MobileRequest) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(r.name) }
+    var barcode by remember { mutableStateOf(r.barcode) }
+    var qty by remember { mutableStateOf(r.qty) }
+    var sell by remember { mutableStateOf(r.sell) }
+    var buy by remember { mutableStateOf(r.buy) }
+    var place by remember { mutableStateOf(if (r.place == "warehouse") "warehouse" else "shop") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تعديل الصنف قبل الاعتماد", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("الاسم") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(barcode, { barcode = it }, label = { Text("الباركود") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(qty, { qty = it }, label = { Text("الكمية") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(sell, { sell = it }, label = { Text("سعر البيع") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(buy, { buy = it }, label = { Text("سعر الشراء") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                if (warehouseOn) Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("الكمية رايحة فين؟  ")
+                    RadioButton(place == "shop", { place = "shop" }); Text("المحل")
+                    Spacer(Modifier.width(12.dp))
+                    RadioButton(place == "warehouse", { place = "warehouse" }); Text("المخزن")
+                }
+            }
+        },
+        confirmButton = { Button({ if (name.isNotBlank()) onSave(r.copy(name = name.trim(), barcode = barcode.trim(), qty = qty.trim(), sell = sell.trim(), buy = buy.trim(), place = place)) }) { Text("حفظ") } },
+        dismissButton = { TextButton(onDismiss) { Text("إلغاء") } },
+    )
 }

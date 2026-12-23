@@ -12,7 +12,7 @@ object SummaryBuilder {
     private val measured = setOf("كيلو", "لتر", "متر", "جرام")
 
     /** ملخص الأصناف: الموبايل بيستخدمه يعرف الباركود موجود ولا لأ ورصيده. */
-    fun summary(items: List<StockItem>, nowIso: String, today: String, shopName: String = "Odycash"): String = buildJsonObject {
+    fun summary(items: List<StockItem>, nowIso: String, today: String, shopName: String = "Odycash", warehouse: Boolean = false): String = buildJsonObject {
         put("schemaVersion", 1)
         put("generatedAt", nowIso)
         put("shopName", shopName)
@@ -34,7 +34,8 @@ object SummaryBuilder {
                 })
             }
         })
-        listOf("shifts", "expenses", "deliveries", "invoices", "suppliers", "customers", "caps").forEach { put(it, JsonArray(emptyList())) }
+        listOf("shifts", "expenses", "deliveries", "invoices", "suppliers", "customers").forEach { put(it, JsonArray(emptyList())) }
+        put("caps", buildJsonArray { if (warehouse) add(kotlinx.serialization.json.JsonPrimitive("warehouse")) })
     }.toString()
 
     /** نبضة: "الكمبيوتر شغال". الموبايل بيعتبرها حديثة لو أقل من ٥ دقايق. */

@@ -21,7 +21,7 @@ object MobileImport {
         fun s(k: String): String = o[k]?.jsonPrimitive?.contentOrNull ?: ""
         val st = s("status")
         if (s("id").isBlank() || s("name").isBlank() || (st.isNotBlank() && st != "submitted")) return@runCatching null
-        MobileRequest(s("id"), s("name").trim(), s("barcode").trim(), s("qty"), s("sellPrice"), s("buyPrice"), now)
+        MobileRequest(s("id"), s("name").trim(), s("barcode").trim(), s("qty"), s("sellPrice"), s("buyPrice"), now, s("place"))
     }.getOrNull()
 
     /** يغيّر حالة ملف الطلب (added / discarded) ويزوّد رقم النسخة، عشان الموبايل يعرف اللي حصل. */
@@ -41,6 +41,8 @@ object MobileImport {
         val sell = (Inv.parse(r.sell, 2) ?: 0L).coerceAtLeast(0L)
         val buy = (Inv.parse(r.buy, 2) ?: 0L).coerceAtLeast(0L)
         val layers = if (qty > 0 && buy > 0) listOf(CostLayer(now, qty, Money.lineTotal(buy, qty))) else emptyList()
-        return StockItem(id = "m$now-${r.id.takeLast(6)}", name = r.name, barcode = r.barcode, cost = buy, price = sell, qtyMilli = qty, layers = layers)
+        val wh = r.place == "warehouse"
+        return StockItem(id = "m$now-${r.id.takeLast(6)}", name = r.name, barcode = r.barcode, cost = buy, price = sell,
+            qtyMilli = if (wh) 0 else qty, warehouseMilli = if (wh) qty else 0, layers = layers)
     }
 }
