@@ -39,6 +39,8 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Exe, TargetFormat.Msi)
             packageName = "Odycash"
+            // وحدات جافا لازمة لربط جوجل: الإنترنت، والسيرفر المحلي لرد تسجيل الدخول، وتشفير HTTPS.
+            modules("java.net.http", "jdk.httpserver", "jdk.crypto.ec", "java.naming")
             packageVersion = "0.1.0"
             windows { iconFile.set(project.file("src/main/resources/brand/ody.ico")) }
         }

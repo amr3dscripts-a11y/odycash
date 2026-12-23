@@ -33,9 +33,9 @@ fun App(dark: Boolean, onToggleTheme: () -> Unit) {
         AppModel(store, store.load())
     }
     LaunchedEffect(Unit) {
-        com.amr3d.odycash.google.GoogleSync.init(dataDir)
+        runCatching { com.amr3d.odycash.google.GoogleSync.init(dataDir) }
         while (true) {
-            if (com.amr3d.odycash.google.GoogleSync.linked) com.amr3d.odycash.google.GoogleSync.syncNow(model)
+            runCatching { if (com.amr3d.odycash.google.GoogleSync.linked) com.amr3d.odycash.google.GoogleSync.syncNow(model) }
             kotlinx.coroutines.delay(60_000)
         }
     }

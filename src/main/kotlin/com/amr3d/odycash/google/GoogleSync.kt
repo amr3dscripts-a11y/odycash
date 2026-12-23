@@ -35,7 +35,11 @@ object GoogleSync {
 
     fun init(dir: File) {
         if (auth != null) return
-        val a = GoogleAuth(dir); auth = a; api = DriveApi(a); linked = a.linked()
+        try {
+            val a = GoogleAuth(dir); auth = a; api = DriveApi(a); linked = a.linked()
+        } catch (t: Throwable) {
+            status = "الربط مش شغال على الجهاز ده: ${t.message ?: t.javaClass.simpleName}"
+        }
     }
 
     /** يسجّل إن المدير اعتمد/رفض طلبات، وهتتبلّغ للموبايل في أول مزامنة. */
@@ -47,7 +51,7 @@ object GoogleSync {
         val a = auth ?: return
         if (busy) return
         busy = true; status = "افتح المتصفح ووافق على الربط…"
-        val err = withContext(Dispatchers.IO) { a.login() }
+        val err = try { withContext(Dispatchers.IO) { a.login() } } catch (t: Throwable) { t.message ?: t.javaClass.simpleName }
         linked = a.linked()
         busy = false
         if (err != null) status = "الربط ماتمش: $err" else syncNow(model)
@@ -70,9 +74,9 @@ object GoogleSync {
             synchronized(pending) { res.done.forEach { pending.remove(it) } }
             lastSyncMs = System.currentTimeMillis()
             status = if (n > 0) "استلمت $n صنف جديد من الموبايل" else "اتزامن"
-        } catch (e: Exception) {
-            status = "فشلت المزامنة: ${e.message}"
-            linked = auth?.linked() ?: false
+        } catch (t: Throwable) {
+            status = "فشلت المزامنة: ${t.message ?: t.javaClass.simpleName}"
+            linked = runCatching { auth?.linked() }.getOrNull() ?: false
         } finally { busy = false }
     }
 
