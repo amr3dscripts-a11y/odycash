@@ -52,6 +52,17 @@ object Inv {
         }
         return out
     }
+    /** زي consume بس بترجّع كمان تكلفة الكمية المباعة. اللي مالوش طبقة بيتحسب بآخر سعر تكلفة. */
+    fun consumeCost(layers: List<CostLayer>, qty: Long, fallbackUnitCost: Long): Pair<List<CostLayer>, Long> {
+        var left = qty; var cost = 0L; val out = mutableListOf<CostLayer>()
+        for (l in layers) {
+            if (left <= 0) out += l
+            else if (l.qtyMilli <= left) { left -= l.qtyMilli; cost += l.costTotal }
+            else { val used = l.costTotal * left / l.qtyMilli; cost += used; out += CostLayer(l.at, l.qtyMilli - left, l.costTotal - used); left = 0 }
+        }
+        if (left > 0) cost += (fallbackUnitCost * left + 500) / 1000
+        return out to cost
+    }
     fun sample(): List<StockItem> = SampleCatalog.super_.map {
         StockItem(it.item.id, it.item.name, if (it.weighed) "خضار ولحوم" else "عام", if (it.weighed) "كيلو" else "قطعة", it.barcode,
             it.item.price * 7 / 10, it.item.price, if (it.outOfStock) 0 else if (it.weighed) 20000 else 24000, if (it.weighed) 3000 else 6000)

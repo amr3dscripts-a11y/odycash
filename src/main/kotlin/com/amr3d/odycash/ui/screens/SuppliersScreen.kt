@@ -52,12 +52,15 @@ fun SuppliersScreen(model: AppModel) {
     paying?.let { s ->
         var a by remember(s.id) { mutableStateOf(Inv.text(s.owed, 2)) }
         val v = Inv.parse(a, 2)
+        var fromDrawer by remember(s.id) { mutableStateOf(false) }
         AlertDialog({ paying = null }, title = { Text("سداد لـ ${s.name}") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("عليك: ${Money.fmt(s.owed)}")
             OutlinedTextField(a, { a = it }, label = { Text("دفعت كام؟") }, singleLine = true)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Switch(fromDrawer, { fromDrawer = it }); Text("  السداد من الدرج") }
+            model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (v == null || v <= 0 || v > s.owed) Text("اكتب مبلغ من ١ لحد ${Money.fmt(s.owed)}", color = MaterialTheme.colorScheme.error)
             else Text("هيفضل عليك ${Money.fmt(s.owed - v)}") } },
-            confirmButton = { Button({ if (v != null && v > 0 && v <= s.owed) { model.paySupplier(s.id, v); paying = null } }) { Text("تأكيد") } },
+            confirmButton = { Button({ if (v != null && v > 0 && v <= s.owed) { if (model.paySupplier(s.id, v, fromDrawer)) paying = null } }) { Text("تأكيد") } },
             dismissButton = { TextButton({ paying = null }) { Text("إلغاء") } })
     }
 }

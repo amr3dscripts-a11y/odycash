@@ -48,5 +48,6 @@ fun App(dark: Boolean, onToggleTheme: () -> Unit) {
             Activities.all.forEach { a -> Button({ model.chooseActivity(a.id) }) { Text(a.nameAr) } }
         }
     } else if (!model.data.setupDone) com.amr3d.odycash.ui.SetupWizard(model, Activities.byId(id))
+    else if (model.needsLogin) com.amr3d.odycash.ui.LoginScreen(model)
     else Shell(Activities.byId(id), model, dark, onToggleTheme) { model.update { it.copy(activityId = "") } }
 }

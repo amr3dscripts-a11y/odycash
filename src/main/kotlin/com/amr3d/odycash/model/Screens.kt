@@ -39,5 +39,5 @@ object Screens {
     }
     /** الصفحات اللي اتبنت فعلًا. الباقي بيظهر "في الطريق". */
     fun isBuilt(activityId: String, screenId: String) = (screenId == "sale" && activityId == "super") ||
-        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer", "mobile-items")
+        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer", "mobile-items", "shifts", "expenses", "invoices", "customers", "day", "summary", "exceptions", "permissions")
 }

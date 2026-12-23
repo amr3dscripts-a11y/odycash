@@ -43,13 +43,22 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Rail(groupId, dark, narrow) { g -> groupId = g; screenId = screens.first { it.group == g }.id }
         Column(Modifier.weight(1f)) {
-            TopBar(activity, dark, narrow, onToggleTheme, onChangeActivity)
+            TopBar(activity, model, dark, narrow, onToggleTheme, onChangeActivity)
             model.error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
             if (groupScreens.size > 1) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 groupScreens.forEach { s -> FilterChip(selected = s.id == current.id, onClick = { screenId = s.id }, label = { Text(s.title) }) }
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (Screens.isBuilt(activity.id, current.id)) when (current.id) {
+                val need = when (current.id) {
+                    "summary", "exceptions", "reports" -> "reports"
+                    "price-raise", "offers" -> "price"
+                    "receive", "purchases", "suppliers", "supplier-return", "supply-orders" -> "receive"
+                    "stocktake", "dead", "transfer", "mobile-items" -> "stock"
+                    "permissions", "settings", "backup" -> "admin"
+                    else -> null
+                }
+                if (need != null && !model.can(need)) com.amr3d.odycash.ui.screens.NotAllowed()
+                else if (Screens.isBuilt(activity.id, current.id)) when (current.id) {
                     "sale" -> SaleSuper(activity, model)
                     "stock" -> StockScreen(activity, model)
                     "settings" -> com.amr3d.odycash.ui.screens.SettingsScreen(model)
@@ -57,6 +66,14 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "suppliers" -> com.amr3d.odycash.ui.screens.SuppliersScreen(model)
                     "transfer" -> com.amr3d.odycash.ui.screens.TransferScreen(model)
                     "mobile-items" -> com.amr3d.odycash.ui.screens.MobileItemsScreen(model)
+                    "shifts" -> com.amr3d.odycash.ui.screens.ShiftsScreen(model)
+                    "expenses" -> com.amr3d.odycash.ui.screens.ExpensesScreen(model)
+                    "invoices" -> com.amr3d.odycash.ui.screens.InvoicesScreen(model)
+                    "customers" -> com.amr3d.odycash.ui.screens.CustomersScreen(model)
+                    "day" -> com.amr3d.odycash.ui.screens.DayScreen(model)
+                    "summary" -> com.amr3d.odycash.ui.screens.SummaryScreen(model)
+                    "exceptions" -> com.amr3d.odycash.ui.screens.ExceptionsScreen(model)
+                    "permissions" -> com.amr3d.odycash.ui.screens.PermissionsScreen(model)
                     else -> Placeholder(current)
                 } else Placeholder(current)
             }
@@ -89,13 +106,18 @@ private fun RailItem(g: NavGroup, on: Boolean, narrow: Boolean, onPick: (String)
 }
 
 @Composable
-private fun TopBar(activity: BusinessType, dark: Boolean, narrow: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit) {
+private fun TopBar(activity: BusinessType, model: AppModel, dark: Boolean, narrow: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text("محل التجربة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(activity.nameAr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (!narrow) { Pill("وردية مفتوحة"); Pill("أحمد (كاشير)") }
+        if (!narrow) {
+            val sh = model.currentShift
+            Pill(if (sh != null) "وردية مفتوحة · ${sh.employee}" else "مفيش وردية")
+            Pill(model.me.name + when (model.me.role) { "owner" -> " (مدير)"; "manager" -> " (مدير مساعد)"; else -> " (كاشير)" })
+        }
+        if (model.data.ownerCode.isNotBlank() || model.data.employees.any { it.code.isNotBlank() }) OutlinedButton(onClick = { model.logout() }) { Text("قفل") }
         OutlinedButton(onClick = onToggleTheme) { Text(if (dark) "فاتح" else "غامق") }
         OutlinedButton(onClick = onChangeActivity) { Text("تغيير النشاط") }
     }

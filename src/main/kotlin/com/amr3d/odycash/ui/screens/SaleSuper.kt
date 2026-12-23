@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amr3d.odycash.core.*
 import com.amr3d.odycash.AppModel
+import com.amr3d.odycash.model.Customer
+import com.amr3d.odycash.model.Invoice
+import com.amr3d.odycash.model.Inv
 import com.amr3d.odycash.model.*
 import java.util.Locale
 
@@ -47,6 +50,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     var weigh by remember { mutableStateOf<Product?>(null) }
     var boxFor by remember { mutableStateOf<Product?>(null) }
     var paying by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf<Invoice?>(null) }
     var showHeld by remember { mutableStateOf(false) }
     var note by remember { mutableStateOf("") }
     val totals = engine.price(cart.toList())
@@ -155,7 +159,22 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         Button({ addLine(p.copy(item = Item(p.item.id + "#box", p.item.name + " (علبة ${p.boxQty})", p.boxPrice)), 1000); boxFor = null }, Modifier.fillMaxWidth()) { Text("علبة ${p.boxQty} قطعة - ${Money.fmt(p.boxPrice)}") } } },
         confirmButton = {}, dismissButton = { TextButton({ boxFor = null }) { Text("إلغاء") } }) }
     weigh?.let { p -> WeightDialog(p, { weigh = null }) { addLine(p, it); weigh = null } }
-    if (paying) PayDialog(activity, totals.total, { paying = false }) { model.sell(cart.toList()); cart.clear(); paying = false }
+    if (paying) {
+        if (model.currentShift == null) OpenShiftDialog(model) { paying = false }
+        else PayDialog(activity, model, totals.total, { paying = false }) { tenders, ct, cid ->
+            val inv = model.completeSale(totals, tenders, ct, cid, note)
+            if (inv != null) { cart.clear(); note = ""; done = inv; paying = false }
+        }
+    }
+    done?.let { inv ->
+        AlertDialog({ done = null }, title = { Text("تمت الفاتورة رقم ${inv.no}", fontWeight = FontWeight.Bold) }, text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("الإجمالي: ${Money.fmt(inv.total)}", fontWeight = FontWeight.Bold)
+                if (inv.change > 0) Text("الباقي للعميل: ${Money.fmt(inv.change)} (" + when (inv.changeTo) { "CUSTOMER_CREDIT" -> "رصيد للعميل"; "HELD" -> "معلّق"; else -> "كاش" } + ")")
+                if (inv.onCredit > 0) Text("آجل على العميل: ${Money.fmt(inv.onCredit)}")
+            }
+        }, confirmButton = { Button({ done = null }) { Text("تمام") } })
+    }
     if (showHeld) AlertDialog({ showHeld = false }, confirmButton = { TextButton({ showHeld = false }) { Text("إغلاق") } }, title = { Text("الفواتير المعلّقة") }, text = {
         Column { if (model.data.held.isEmpty()) Text("مفيش فواتير معلّقة")
             model.data.held.forEachIndexed { i, h -> OutlinedButton({ model.resumeHeld(h.at); showHeld = false }, Modifier.fillMaxWidth()) { Text("فاتورة ${i + 1} - ${h.lines.size} صنف - ${java.text.SimpleDateFormat("HH:mm").format(java.util.Date(h.at))}") } } } })
@@ -183,22 +202,49 @@ private fun WeightDialog(p: Product, onDismiss: () -> Unit, onAdd: (Long) -> Uni
 }
 
 @Composable
-private fun PayDialog(a: BusinessType, due: Long, onDismiss: () -> Unit, onDone: () -> Unit) {
-    var method by remember { mutableStateOf(a.payMethods.first()) }
-    var paid by remember { mutableStateOf((due / 100.0).toString()) }
+private fun PayDialog(a: BusinessType, model: AppModel, due: Long, onDismiss: () -> Unit, onDone: (List<Tender>, ChangeTo, String) -> Unit) {
+    var m1 by remember { mutableStateOf(a.payMethods.first()) }
+    var p1 by remember { mutableStateOf(Inv.text(due, 2)) }
+    var split by remember { mutableStateOf(false) }
+    var m2 by remember { mutableStateOf(a.payMethods.firstOrNull { it != Method.CASH && it != Method.CREDIT } ?: Method.VISA) }
+    var p2 by remember { mutableStateOf("") }
     var changeTo by remember { mutableStateOf(ChangeTo.CASH) }
-    val amount = if (method == Method.CREDIT) 0L else Math.round((paid.toDoubleOrNull() ?: 0.0) * 100)
-    val s = Payments.settle(due, listOf(Tender(method, amount)), changeTo)
+    var customer by remember { mutableStateOf<Customer?>(null) }
+    var q by remember { mutableStateOf("") }
+    fun amt(m: Method, t: String): Long = if (m == Method.CREDIT) 0L else (parseMoney(t) ?: 0L).coerceAtLeast(0L)
+    val tenders = buildList { add(Tender(m1, amt(m1, p1))); if (split) add(Tender(m2, amt(m2, p2))) }
+    val s = Payments.settle(due, tenders, changeTo)
+    val matches = if (q.isBlank()) emptyList() else model.data.customers.filter { it.name.contains(q.trim()) || it.phone.contains(q.trim()) || it.barcode == q.trim() }.take(5)
     AlertDialog(onDismiss, title = { Text("الدفع - ${Money.fmt(due)}") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { a.payMethods.forEach { m -> FilterChip(m == method, { method = m }, { Text(methodName.getValue(m)) }) } }
-        if (method != Method.CREDIT) OutlinedTextField(paid, { paid = it }, label = { Text("المدفوع") }, singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { a.payMethods.forEach { m -> FilterChip(m == m1, { m1 = m }, { Text(methodName.getValue(m)) }) } }
+        if (m1 != Method.CREDIT) OutlinedTextField(p1, { p1 = it }, label = { Text("المدفوع (${methodName.getValue(m1)})") }, singleLine = true)
+        if (a.payMethods.size > 1 && m1 != Method.CREDIT) {
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { Switch(split, { split = it }); Text("  دفع مقسّم على طريقتين") }
+            if (split) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { a.payMethods.filter { it != Method.CREDIT && it != m1 }.forEach { m -> FilterChip(m == m2, { m2 = m }, { Text(methodName.getValue(m)) }) } }
+                OutlinedTextField(p2, { p2 = it }, label = { Text("المدفوع (${methodName.getValue(m2)})") }, singleLine = true)
+            }
+        }
         if (s.change > 0) { Text("الباقي: ${Money.fmt(s.change)} (بالقرش، من غير تقريب)", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterChip(changeTo == ChangeTo.CASH, { changeTo = ChangeTo.CASH }, { Text("يرجع كاش") })
                 FilterChip(changeTo == ChangeTo.CUSTOMER_CREDIT, { changeTo = ChangeTo.CUSTOMER_CREDIT }, { Text("رصيد للعميل") })
                 FilterChip(changeTo == ChangeTo.HELD, { changeTo = ChangeTo.HELD }, { Text("يفضل معلّق") }) } }
-        if (s.onCredit > 0) Text("الباقي آجل على العميل: ${Money.fmt(s.onCredit)} (محتاج عميل معروف)", color = MaterialTheme.colorScheme.error) } },
-        confirmButton = { Button(onDone) { Text("تأكيد") } }, dismissButton = { TextButton(onDismiss) { Text("رجوع") } })
+        if (s.needsCustomer) {
+            if (s.onCredit > 0) Text("الباقي آجل على العميل: ${Money.fmt(s.onCredit)}", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.Bold)
+            val c = customer
+            if (c == null) {
+                OutlinedTextField(q, { q = it }, label = { Text("اختار العميل (اسم أو تليفون أو باركود)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                matches.forEach { m -> OutlinedButton({ customer = m; q = "" }, Modifier.fillMaxWidth()) { Text(m.name + if (m.balance > 0) "  (عليه ${Money.fmt(m.balance)})" else "") } }
+                if (q.isNotBlank() && matches.isEmpty()) Text("مفيش عميل بالاسم ده. ضيفه من «العملاء والآجل».")
+            } else {
+                Text("العميل: ${c.name}" + if (c.balance > 0) " · عليه ${Money.fmt(c.balance)}" else "", fontWeight = FontWeight.Bold)
+                if (c.limit > 0 && c.balance + s.onCredit > c.limit) Text("تنبيه: الآجل هيعدّي السقف (${Money.fmt(c.limit)}). القرار ليك.", color = MaterialTheme.colorScheme.error)
+                TextButton({ customer = null }) { Text("غيّر العميل") }
+            }
+        }
+        ErrorLine(model) } },
+        confirmButton = { Button({ onDone(tenders, changeTo, customer?.id ?: "") }, enabled = !s.needsCustomer || customer != null) { Text("تأكيد") } }, dismissButton = { TextButton(onDismiss) { Text("رجوع") } })
 }
 
 /** سطر الفاتورة بيصغّر تدريجيًا كل ما الأصناف تكتر: 2 = كبير، 1 = متوسط، 0 = مضغوط (سطر واحد). */
