@@ -12,9 +12,26 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0")
     testImplementation(kotlin("test"))
 }
-kotlin { jvmToolchain(17) }
+// مفاتيح جوجل بتدخل وقت البناء من متغيرات البيئة (GitHub Secrets) ومش بتتكتب في الكود.
+val genSecrets by tasks.registering {
+    val outDir = layout.buildDirectory.dir("generated/secrets")
+    val cid = System.getenv("CASHERK_CLIENT_ID") ?: ""
+    val csec = System.getenv("CASHERK_CLIENT_SECRET") ?: ""
+    outputs.dir(outDir)
+    outputs.upToDateWhen { false }
+    doLast {
+        val f = outDir.get().file("com/amr3d/odycash/google/BuildSecrets.kt").asFile
+        f.parentFile.mkdirs()
+        f.writeText("package com.amr3d.odycash.google\n\nobject BuildSecrets {\n    const val CLIENT_ID = \"${cid.trim()}\"\n    const val CLIENT_SECRET = \"${csec.trim()}\"\n}\n")
+    }
+}
+kotlin {
+    jvmToolchain(17)
+    sourceSets.named("main") { kotlin.srcDir(genSecrets) }
+}
 tasks.test { useJUnitPlatform() }
 compose.desktop {
     application {

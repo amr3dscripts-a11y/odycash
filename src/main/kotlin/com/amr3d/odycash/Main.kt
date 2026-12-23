@@ -27,9 +27,17 @@ fun main() = application {
 
 @Composable
 fun App(dark: Boolean, onToggleTheme: () -> Unit) {
+    val dataDir = remember { File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "Odycash") }
     val model = remember {
-        val store = Store(File(System.getenv("APPDATA") ?: System.getProperty("user.home"), "Odycash"))
+        val store = Store(dataDir)
         AppModel(store, store.load())
+    }
+    LaunchedEffect(Unit) {
+        com.amr3d.odycash.google.GoogleSync.init(dataDir)
+        while (true) {
+            if (com.amr3d.odycash.google.GoogleSync.linked) com.amr3d.odycash.google.GoogleSync.syncNow(model)
+            kotlinx.coroutines.delay(60_000)
+        }
     }
     val id = model.data.activityId
     if (id.isEmpty()) {

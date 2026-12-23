@@ -1,0 +1,100 @@
+package com.amr3d.odycash.google
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.amr3d.odycash.AppModel
+import com.amr3d.odycash.core.MobileImport
+import com.amr3d.odycash.core.SummaryBuilder
+import com.amr3d.odycash.model.MobileRequest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.OffsetDateTime
+import java.time.ZoneId
+
+/** مزامنة Odycash مع جوجل درايف: يستلم الأصناف اللي اتسجلت من الموبايل، ويكتب الملخص والنبضة اللي الموبايل بيقراهم. */
+object GoogleSync {
+    private const val NEWITEM = "casherk-newitem-"
+    private const val SUMMARY = "casherk-summary.json"
+    private const val HEARTBEAT = "casherk-heartbeat.json"
+    private val zone = ZoneId.of("Africa/Cairo")
+
+    var linked by mutableStateOf(false); private set
+    var busy by mutableStateOf(false); private set
+    var status by mutableStateOf(""); private set
+    var lastSyncMs by mutableStateOf(0L); private set
+
+    private var auth: GoogleAuth? = null
+    private var api: DriveApi? = null
+    private val pending = LinkedHashMap<String, String>() // id الطلب -> الحالة الجديدة (added / discarded)
+    private var lastSummaryHash = 0
+    private var lastSummaryAt = 0L
+
+    val configured: Boolean get() = GoogleConfig.configured
+
+    fun init(dir: File) {
+        if (auth != null) return
+        val a = GoogleAuth(dir); auth = a; api = DriveApi(a); linked = a.linked()
+    }
+
+    /** يسجّل إن المدير اعتمد/رفض طلبات، وهتتبلّغ للموبايل في أول مزامنة. */
+    fun enqueue(ids: Collection<String>, newStatus: String) {
+        synchronized(pending) { ids.forEach { pending[it] = newStatus } }
+    }
+
+    suspend fun link(model: AppModel) {
+        val a = auth ?: return
+        if (busy) return
+        busy = true; status = "افتح المتصفح ووافق على الربط…"
+        val err = withContext(Dispatchers.IO) { a.login() }
+        linked = a.linked()
+        busy = false
+        if (err != null) status = "الربط ماتمش: $err" else syncNow(model)
+    }
+
+    fun unlink() { auth?.unlink(); linked = false; status = "اتفك الربط" }
+
+    private class Result(val requests: List<MobileRequest>, val done: Set<String>)
+
+    suspend fun syncNow(model: AppModel) {
+        val a = api ?: return
+        if (!linked || busy) return
+        busy = true; status = "بيزامن…"
+        try {
+            val known = model.data.inbox.map { it.id }.toSet() + model.data.importedIds
+            val marks = synchronized(pending) { LinkedHashMap(pending) }
+            val items = model.data.items
+            val res = withContext(Dispatchers.IO) { io(a, known, marks, items) }
+            val n = model.addToInbox(res.requests)
+            synchronized(pending) { res.done.forEach { pending.remove(it) } }
+            lastSyncMs = System.currentTimeMillis()
+            status = if (n > 0) "استلمت $n صنف جديد من الموبايل" else "اتزامن"
+        } catch (e: Exception) {
+            status = "فشلت المزامنة: ${e.message}"
+            linked = auth?.linked() ?: false
+        } finally { busy = false }
+    }
+
+    private fun io(a: DriveApi, known: Set<String>, marks: Map<String, String>, items: List<com.amr3d.odycash.model.StockItem>): Result {
+        val nowIso = OffsetDateTime.now(zone).toString()
+        val files = a.list("name contains '$NEWITEM' and trashed=false", 200)
+        val reqs = files.mapNotNull { f ->
+            val id = f.name.removePrefix(NEWITEM).removeSuffix(".json")
+            if (id in known) null else MobileImport.parse(a.read(f.id))
+        }
+        val done = HashSet<String>()
+        marks.forEach { (id, st) ->
+            val f = files.firstOrNull { it.name == "$NEWITEM$id.json" }
+            if (f == null) done += id else runCatching { a.update(f.id, MobileImport.withStatus(a.read(f.id), st, nowIso)) }.onSuccess { done += id }
+        }
+        val sum = SummaryBuilder.summary(items, nowIso, java.time.LocalDate.now(zone).toString())
+        val h = sum.replace(Regex("\"generatedAt\":\"[^\"]*\""), "").hashCode()
+        val now = System.currentTimeMillis()
+        if (h != lastSummaryHash || now - lastSummaryAt > 10 * 60_000L) {
+            a.upsert(SUMMARY, sum); lastSummaryHash = h; lastSummaryAt = now
+        }
+        a.upsert(HEARTBEAT, SummaryBuilder.heartbeat(nowIso, "odycash-0.1.0"))
+        return Result(reqs, done)
+    }
+}

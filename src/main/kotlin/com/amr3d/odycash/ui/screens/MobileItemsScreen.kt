@@ -13,6 +13,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.amr3d.odycash.AppModel
 import com.amr3d.odycash.core.MobileImport
+import com.amr3d.odycash.google.GoogleSync
+import kotlinx.coroutines.launch
 import java.io.File
 import javax.swing.JFileChooser
 
@@ -20,11 +22,14 @@ import javax.swing.JFileChooser
 @Composable
 fun MobileItemsScreen(model: AppModel) {
     var msg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    fun after(ids: Collection<String>, st: String) { GoogleSync.enqueue(ids, st); if (GoogleSync.linked) scope.launch { GoogleSync.syncNow(model) } }
     val inbox = model.data.inbox
     val known = model.data.items.mapNotNull { it.barcode.ifBlank { null } }.toSet()
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("أصناف من الموبايل", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (GoogleSync.linked) OutlinedButton({ scope.launch { GoogleSync.syncNow(model) } }, enabled = !GoogleSync.busy) { Text("استلام من الدرايف") }
             OutlinedButton({
                 val ch = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "اختار الفولدر اللي فيه ملفات الأصناف" }
                 if (ch.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
@@ -35,12 +40,15 @@ fun MobileItemsScreen(model: AppModel) {
             }) { Text("استيراد من فولدر") }
             Button(
                 onClick = {
-                    val r = model.approveRequests(inbox.filter { it.barcode.isBlank() || it.barcode !in known }.map { it.id }.toSet())
+                    val ids = inbox.filter { it.barcode.isBlank() || it.barcode !in known }.map { it.id }.toSet()
+                    val r = model.approveRequests(ids)
+                    after(ids, "added")
                     msg = "اتضاف ${r.added} صنف جديد"
                 },
                 enabled = inbox.any { it.barcode.isBlank() || it.barcode !in known },
             ) { Text("اعتماد الكل") }
         }
+        if (GoogleSync.linked && GoogleSync.status.isNotBlank()) Text(GoogleSync.status, style = MaterialTheme.typography.bodySmall)
         msg?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
         model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
@@ -60,8 +68,8 @@ fun MobileItemsScreen(model: AppModel) {
                             }, style = MaterialTheme.typography.bodySmall)
                             if (dup) Text("موجود بالفعل في الأصناف: هيتخطى", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                         }
-                        TextButton({ model.rejectRequests(setOf(r.id)) }) { Text("رفض") }
-                        Button({ val x = model.approveRequests(setOf(r.id)); msg = if (x.added > 0) "اتضاف: ${r.name}" else "${r.name} موجود بالفعل، اتشال من القايمة" }) { Text("اعتماد") }
+                        TextButton({ model.rejectRequests(setOf(r.id)); after(setOf(r.id), "discarded") }) { Text("رفض") }
+                        Button({ val x = model.approveRequests(setOf(r.id)); after(setOf(r.id), "added"); msg = if (x.added > 0) "اتضاف: ${r.name}" else "${r.name} موجود بالفعل، اتشال من القايمة" }) { Text("اعتماد") }
                     }
                     HorizontalDivider()
                 }

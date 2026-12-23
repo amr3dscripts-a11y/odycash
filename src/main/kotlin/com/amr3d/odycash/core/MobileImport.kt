@@ -5,6 +5,9 @@ import com.amr3d.odycash.model.Inv
 import com.amr3d.odycash.model.MobileRequest
 import com.amr3d.odycash.model.StockItem
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -20,6 +23,13 @@ object MobileImport {
         if (s("id").isBlank() || s("name").isBlank() || (st.isNotBlank() && st != "submitted")) return@runCatching null
         MobileRequest(s("id"), s("name").trim(), s("barcode").trim(), s("qty"), s("sellPrice"), s("buyPrice"), now)
     }.getOrNull()
+
+    /** يغيّر حالة ملف الطلب (added / discarded) ويزوّد رقم النسخة، عشان الموبايل يعرف اللي حصل. */
+    fun withStatus(json: String, status: String, nowIso: String): String {
+        val o = Json.parseToJsonElement(json).jsonObject
+        val rev = (o["rev"]?.jsonPrimitive?.intOrNull ?: 1) + 1
+        return JsonObject(o + mapOf("status" to JsonPrimitive(status), "rev" to JsonPrimitive(rev), "updatedAt" to JsonPrimitive(nowIso))).toString()
+    }
 
     fun readFolder(dir: File): List<MobileRequest> =
         dir.listFiles { f -> f.isFile && f.name.startsWith("casherk-newitem-") && f.extension == "json" }
