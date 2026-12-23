@@ -16,7 +16,9 @@ data class AppData(val schema: Int = 1, val shopName: String = "", val activityI
     val setupDone: Boolean = false, val features: com.amr3d.odycash.model.Features = com.amr3d.odycash.model.Features(),
     val suppliers: List<com.amr3d.odycash.model.Supplier> = emptyList(), val purchases: List<com.amr3d.odycash.model.Purchase> = emptyList(),
     /** أصناف مسجّلة من الموبايل مستنية مراجعة المدير + أرقام اللي اتراجع منها (عشان ما تتكررش). */
-    val inbox: List<com.amr3d.odycash.model.MobileRequest> = emptyList(), val importedIds: List<String> = emptyList())
+    val inbox: List<com.amr3d.odycash.model.MobileRequest> = emptyList(), val importedIds: List<String> = emptyList(),
+    /** فواتير معلّقة مستنية تكمّلها. */
+    val held: List<com.amr3d.odycash.model.HeldInvoice> = emptyList())
 
 data class Loaded(val data: AppData, val restoredFromBackup: Boolean)
 

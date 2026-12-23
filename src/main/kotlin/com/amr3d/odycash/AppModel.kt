@@ -1,8 +1,10 @@
 package com.amr3d.odycash
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.amr3d.odycash.core.Item
 import com.amr3d.odycash.core.Line
 import com.amr3d.odycash.core.MobileImport
 import com.amr3d.odycash.data.AppData
@@ -17,6 +19,25 @@ data class RecvLine(val itemId: String, val qtyMilli: Long, val costTotal: Long,
 /** حالة التطبيق الواحدة: أي تعديل بيتحفظ على القرص الأول، ولو الحفظ فشل الشاشة ما بتتغيّرش. */
 class AppModel(private val store: Store, initial: Loaded) {
     var data by mutableStateOf(initial.data); private set
+
+    /** سلة الفاتورة الحالية: هنا (مش جوّه الشاشة) عشان ما تضيعش لما تروح لصفحة تانية وترجع. */
+    val cart = mutableStateListOf<Line>()
+
+    /** يعلّق السلة الحالية ويفضّيها. بيتحفظ على الجهاز. */
+    fun holdCart(): Boolean {
+        if (cart.isEmpty()) return false
+        val inv = HeldInvoice(System.currentTimeMillis(), cart.map { HeldLine(it.item.id, it.item.name, it.item.price, it.qtyMilli) })
+        if (!update { it.copy(held = it.held + inv) }) return false
+        cart.clear(); return true
+    }
+
+    /** يرجّع فاتورة معلّقة للسلة. لو في السلة أصناف بتتعلّق الأول عشان ما تضيعش. */
+    fun resumeHeld(at: Long): Boolean {
+        val inv = data.held.firstOrNull { it.at == at } ?: return false
+        val parked = if (cart.isEmpty()) null else HeldInvoice(System.currentTimeMillis(), cart.map { HeldLine(it.item.id, it.item.name, it.item.price, it.qtyMilli) })
+        if (!update { d -> d.copy(held = d.held.filter { it.at != at } + listOfNotNull(parked)) }) return false
+        cart.clear(); cart.addAll(inv.lines.map { Line(Item(it.id, it.name, it.price), it.qtyMilli) }); return true
+    }
     val restored = initial.restoredFromBackup
     var error by mutableStateOf<String?>(null); private set
 

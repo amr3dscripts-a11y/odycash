@@ -42,8 +42,7 @@ private val methodName = mapOf(Method.CASH to "كاش", Method.VODAFONE_CASH to 
 fun SaleSuper(activity: BusinessType, model: AppModel) {
     val catalog = model.data.items.map { Product(Item(it.id, it.name, it.price), it.barcode, weighed = it.unit == "كيلو" || it.unit == "لتر", outOfStock = it.qtyMilli <= 0 && !model.data.allowSellBelowStock, boxQty = it.boxQty, boxPrice = it.boxPrice) }
     val engine = remember { PricingEngine(SampleCatalog.offers) }
-    val cart = remember { mutableStateListOf<Line>() }
-    val held = remember { mutableStateListOf<List<Line>>() }
+    val cart = model.cart
     var query by remember { mutableStateOf("") }
     var weigh by remember { mutableStateOf<Product?>(null) }
     var boxFor by remember { mutableStateOf<Product?>(null) }
@@ -141,8 +140,8 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
                 }
                 Row { Text("المطلوب", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(Money.fmt(totals.total), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ if (cart.isNotEmpty()) { held.add(cart.toList()); cart.clear() } }, Modifier.weight(1f)) { Text("تعليق") }
-                    OutlinedButton({ showHeld = true }, Modifier.weight(1f)) { Text("معلّقة (${held.size})") }
+                    OutlinedButton({ model.holdCart() }, Modifier.weight(1f)) { Text("تعليق") }
+                    OutlinedButton({ showHeld = true }, Modifier.weight(1f)) { Text("معلّقة (${model.data.held.size})") }
                     OutlinedButton({ cart.clear() }, Modifier.weight(1f)) { Text("مسح") }
                 }
                 Button({ if (cart.isNotEmpty()) paying = true }, Modifier.fillMaxWidth().height(56.dp)) { Text("دفع", fontSize = 22.sp) }
@@ -158,8 +157,8 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     weigh?.let { p -> WeightDialog(p, { weigh = null }) { addLine(p, it); weigh = null } }
     if (paying) PayDialog(activity, totals.total, { paying = false }) { model.sell(cart.toList()); cart.clear(); paying = false }
     if (showHeld) AlertDialog({ showHeld = false }, confirmButton = { TextButton({ showHeld = false }) { Text("إغلاق") } }, title = { Text("الفواتير المعلّقة") }, text = {
-        Column { if (held.isEmpty()) Text("مفيش فواتير معلّقة")
-            held.toList().forEachIndexed { i, l -> OutlinedButton({ cart.clear(); cart.addAll(l); held.removeAt(i); showHeld = false }, Modifier.fillMaxWidth()) { Text("فاتورة ${i + 1} - ${l.size} صنف") } } } })
+        Column { if (model.data.held.isEmpty()) Text("مفيش فواتير معلّقة")
+            model.data.held.forEachIndexed { i, h -> OutlinedButton({ model.resumeHeld(h.at); showHeld = false }, Modifier.fillMaxWidth()) { Text("فاتورة ${i + 1} - ${h.lines.size} صنف - ${java.text.SimpleDateFormat("HH:mm").format(java.util.Date(h.at))}") } } } })
 }
 
 @Composable
