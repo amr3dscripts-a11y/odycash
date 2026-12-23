@@ -195,6 +195,8 @@ class AppModel(private val store: Store, initial: Loaded) {
 
     val restored = initial.restoredFromBackup
     var error by mutableStateOf<String?>(null); private set
+    /** بيسجّل رسالة خطأ للمستخدم ويرجّع false (للاستخدام من دوال العمليات). */
+    fun fail(msg: String): Boolean { error = msg; return false }
 
     fun update(f: (AppData) -> AppData): Boolean {
         val d = f(data)

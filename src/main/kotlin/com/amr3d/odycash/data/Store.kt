@@ -22,7 +22,14 @@ data class AppData(val schema: Int = 1, val shopName: String = "", val activityI
     val invoices: List<com.amr3d.odycash.model.Invoice> = emptyList(), val nextNo: Int = 1,
     val shifts: List<com.amr3d.odycash.model.Shift> = emptyList(), val moves: List<com.amr3d.odycash.model.CashMove> = emptyList(),
     val customers: List<com.amr3d.odycash.model.Customer> = emptyList(),
-    val employees: List<com.amr3d.odycash.model.Employee> = emptyList(), val ownerCode: String = "")
+    val employees: List<com.amr3d.odycash.model.Employee> = emptyList(), val ownerCode: String = "",
+    val offers: List<com.amr3d.odycash.model.OfferDef> = emptyList(), val recipes: List<com.amr3d.odycash.model.Recipe> = emptyList(),
+    val waste: List<com.amr3d.odycash.model.WasteRec> = emptyList(), val returns: List<com.amr3d.odycash.model.ReturnRec> = emptyList(),
+    val deliveries: List<com.amr3d.odycash.model.Delivery> = emptyList(), val cheques: List<com.amr3d.odycash.model.Cheque> = emptyList(),
+    val supplyOrders: List<com.amr3d.odycash.model.SupplyOrder> = emptyList(),
+    val printer: com.amr3d.odycash.model.PrinterConfig = com.amr3d.odycash.model.PrinterConfig(),
+    /** باركود الميزان: weight = القيمة جرامات، price = القيمة سعر بالقروش. */
+    val scaleMode: String = "weight", val lastBackupDay: String = "")
 
 data class Loaded(val data: AppData, val restoredFromBackup: Boolean)
 
@@ -30,6 +37,12 @@ data class Loaded(val data: AppData, val restoredFromBackup: Boolean)
 class Store(private val dir: File, private val keep: Int = 5) {
     private val main = File(dir, "data.json")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    /** نسخة احتياطية في ملف برا: بتنسخ آخر حالة محفوظة. */
+    fun exportTo(target: File): Result<Unit> = runCatching { Files.copy(main.toPath(), target.toPath(), REPLACE_EXISTING); Unit }
+    /** يقرا ملف نسخة احتياطية من برا ويتأكد إنه سليم. null لو الملف باظ. */
+    fun readExternal(f: File): AppData? = read(f)
+    fun autoBackups(): List<File> = (1..keep).map { bak(it) }.filter { it.exists() }
 
     fun save(d: AppData): Result<Unit> = runCatching {
         dir.mkdirs()

@@ -14,6 +14,8 @@ data class StockItem(
     val id: String, val name: String, val group: String = "", val unit: String = "قطعة", val barcode: String = "",
     val cost: Long = 0, val price: Long = 0, val qtyMilli: Long = 0, val minMilli: Long = 0,
     val boxQty: Int = 0, val boxPrice: Long = 0, val warehouseMilli: Long = 0, val layers: List<CostLayer> = emptyList(),
+    /** كود الميزان (٥ أرقام) للأصناف اللي بتتباع بباركود الميزان. */
+    val plu: String = "",
 )
 
 @Serializable
