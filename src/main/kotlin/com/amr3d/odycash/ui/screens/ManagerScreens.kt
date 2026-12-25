@@ -34,6 +34,7 @@ fun DayScreen(model: AppModel) {
         CardBox {
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                 Stat("عدد الفواتير", live.size.toString()); Stat("إجمالي المبيعات", Money.fmt(Ledger.sales(live)))
+                if (live.any { it.tax > 0 }) Stat("منها ضريبة", Money.fmt(Ledger.tax(live)))
                 if (model.can("reports")) Stat("الربح", Money.fmt(Ledger.profit(live)))
                 Stat("فواتير ملغية", (invs.size - live.size).toString())
             }

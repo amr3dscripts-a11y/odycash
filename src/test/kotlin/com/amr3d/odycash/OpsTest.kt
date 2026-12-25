@@ -70,17 +70,6 @@ class OpsTest {
         assertEquals(1600, m.drawerCash()); assertEquals(3800, m.data.suppliers.single().owed)
         assertFalse(m.supplierReturn("s1", "a", false, 99_000, 1, false))
     }
-    @Test fun chequesAdjustBalancesAndBounceRestores() {
-        val data = AppData(customers = listOf(Customer("c1", "أحمد", balance = 5000)), suppliers = listOf(Supplier("s1", "مورد", owed = 7000)))
-        val m = model(data)
-        assertTrue(m.addCheque(Cheque("q1", true, "أحمد", "c1", "100", amount = 3000, dueAt = 0)))
-        assertEquals(2000, m.data.customers.single().balance)
-        assertTrue(m.setChequeStatus("q1", "bounced")); assertEquals(5000, m.data.customers.single().balance)
-        assertFalse(m.setChequeStatus("q1", "cleared"))
-        assertTrue(m.addCheque(Cheque("q2", false, "مورد", "s1", "200", amount = 2000, dueAt = 0)))
-        assertEquals(5000, m.data.suppliers.single().owed); assertTrue(m.setChequeStatus("q2", "cleared")); assertEquals(5000, m.data.suppliers.single().owed)
-        assertFalse(m.addCheque(Cheque("q3", true, "x", amount = 0, number = "1", dueAt = 0)))
-    }
     @Test fun partialReturnsRefundExactlyAndRestoreStock() {
         val m = model(AppData(items = listOf(milk), customers = listOf(Customer("c1", "منى"))))
         m.openShift(0)

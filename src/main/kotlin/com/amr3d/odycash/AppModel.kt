@@ -10,6 +10,7 @@ import com.amr3d.odycash.core.Ledger
 import com.amr3d.odycash.core.Line
 import com.amr3d.odycash.core.Money
 import com.amr3d.odycash.core.Payments
+import com.amr3d.odycash.core.Tax
 import com.amr3d.odycash.core.Tender
 import com.amr3d.odycash.core.Totals
 import com.amr3d.odycash.core.MobileImport
@@ -99,7 +100,8 @@ class AppModel(private val store: Store, initial: Loaded) {
     fun completeSale(totals: Totals, tenders: List<Tender>, changeTo: ChangeTo, customerId: String = "", note: String = ""): Invoice? {
         val sh = currentShift ?: run { error = "افتح وردية الأول"; return null }
         if (totals.lines.isEmpty()) return null
-        val st = Payments.settle(totals.total, tenders, changeTo)
+        val tx = Tax.calc(totals.total, data.tax)
+        val st = Payments.settle(tx.total, tenders, changeTo)
         if (st.needsCustomer && customerId.isBlank()) { error = "اختار العميل الأول"; return null }
         val who = me.name
         var made: Invoice? = null
@@ -125,8 +127,8 @@ class AppModel(private val store: Store, initial: Loaded) {
             val custs = if (customerId.isBlank()) d.customers else d.customers.map { c ->
                 if (c.id == customerId) c.copy(balance = c.balance + st.onCredit - (if (st.changeTo == ChangeTo.CUSTOMER_CREDIT) st.change else 0L)) else c
             }
-            val inv = Invoice("i$now", d.nextNo, now, who, sh.id, sl, totals.total, tenders.map { PayPart(it.method.name, it.amount) },
-                st.change, st.changeTo?.name ?: "CASH", customerId, st.onCredit, note)
+            val inv = Invoice("i$now", d.nextNo, now, who, sh.id, sl, tx.total, tenders.map { PayPart(it.method.name, it.amount) },
+                st.change, st.changeTo?.name ?: "CASH", customerId, st.onCredit, note, tax = tx.tax, taxInclusive = data.tax.enabled && data.tax.inclusive)
             made = inv
             if (st.changeTo == ChangeTo.HELD && st.change > 0) extra += LogEntry(now, who, "فاتورة ${inv.no}: فكة معلّقة ${Money.fmt(st.change)}")
             d.copy(items = items, invoices = d.invoices + inv, nextNo = d.nextNo + 1, customers = custs, log = d.log + extra)

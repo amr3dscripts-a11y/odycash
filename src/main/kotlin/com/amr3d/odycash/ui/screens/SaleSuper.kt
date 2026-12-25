@@ -151,7 +151,12 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
                                 unhoverColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f), hoverColor = MaterialTheme.colorScheme.primary))
                     }
                 }
-                Row { Text("المطلوب", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(Money.fmt(totals.total), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                val tx = Tax.calc(totals.total, model.data.tax)
+                if (model.data.tax.enabled && tx.tax > 0) {
+                    Row { Text("المجموع", Modifier.weight(1f)); Text(Money.fmt(tx.subtotal)) }
+                    Row { Text("ضريبة ${Tax.pctText(model.data.tax.bp)}٪" + if (model.data.tax.inclusive) " (مضمّنة)" else "", Modifier.weight(1f)); Text(Money.fmt(tx.tax)) }
+                }
+                Row { Text("المطلوب", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold); Text(Money.fmt(tx.total), fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton({ model.holdCart() }, Modifier.weight(1f)) { Text("تعليق") }
                     OutlinedButton({ showHeld = true }, Modifier.weight(1f)) { Text("معلّقة (${model.data.held.size})") }
@@ -170,7 +175,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     weigh?.let { p -> WeightDialog(p, { weigh = null }) { addLine(p, it); weigh = null } }
     if (paying) {
         if (model.currentShift == null) OpenShiftDialog(model) { paying = false }
-        else PayDialog(activity, model, totals.total, { paying = false }) { tenders, ct, cid ->
+        else PayDialog(activity, model, Tax.calc(totals.total, model.data.tax).total, { paying = false }) { tenders, ct, cid ->
             val inv = model.completeSale(totals, tenders, ct, cid, note)
             if (inv != null) { cart.clear(); note = ""; done = inv; paying = false; com.amr3d.odycash.print.Printing.printInvoice(model, inv, auto = true) }
         }

@@ -144,36 +144,6 @@ fun AppModel.supplierReturn(supplierId: String, itemId: String, warehouse: Boole
 fun AppModel.saveSupplyOrder(o: SupplyOrder): Boolean = update { d -> d.copy(supplyOrders = if (d.supplyOrders.any { it.id == o.id }) d.supplyOrders.map { if (it.id == o.id) o else it } else d.supplyOrders + o) }
 fun AppModel.deleteSupplyOrder(id: String): Boolean = update { d -> d.copy(supplyOrders = d.supplyOrders.filter { it.id != id }) }
 
-// ---------- الشيكات ----------
-fun AppModel.addCheque(c: Cheque): Boolean {
-    if (c.amount <= 0) return fail("اكتب مبلغ الشيك")
-    if (c.number.isBlank()) return fail("اكتب رقم الشيك")
-    if (c.party.isBlank()) return fail("اكتب اسم صاحب الشيك")
-    val who = me.name; val sid = currentShift?.id ?: ""
-    return update { d ->
-        val now = System.currentTimeMillis()
-        d.copy(cheques = d.cheques + c,
-            customers = if (c.incoming && c.partyId.isNotBlank()) d.customers.map { if (it.id == c.partyId) it.copy(balance = it.balance - c.amount) else it } else d.customers,
-            suppliers = if (!c.incoming && c.partyId.isNotBlank()) d.suppliers.map { if (it.id == c.partyId) it.copy(owed = it.owed - c.amount) else it } else d.suppliers,
-            moves = if (c.incoming && c.partyId.isNotBlank()) d.moves + CashMove("m$now", now, sid, "collect", "CHEQUE", c.amount, who, c.partyId, "شيك رقم ${c.number} - ${c.party}") else d.moves,
-            log = d.log + LogEntry(now, who, "${if (c.incoming) "شيك وارد" else "شيك صادر"} رقم ${c.number} (${Money.fmt(c.amount)}) - ${c.party}"))
-    }
-}
-/** تحصيل الشيك أو ارتداده. الارتداد بيرجّع المديونية. */
-fun AppModel.setChequeStatus(id: String, status: String): Boolean {
-    val c = data.cheques.firstOrNull { it.id == id } ?: return false
-    if (c.status != "pending") return fail("الشيك ده اتقفل قبل كده")
-    val who = me.name; val sid = currentShift?.id ?: ""
-    return update { d ->
-        val now = System.currentTimeMillis(); val bounced = status == "bounced"
-        d.copy(cheques = d.cheques.map { if (it.id == id) it.copy(status = status) else it },
-            customers = if (bounced && c.incoming && c.partyId.isNotBlank()) d.customers.map { if (it.id == c.partyId) it.copy(balance = it.balance + c.amount) else it } else d.customers,
-            suppliers = if (bounced && !c.incoming && c.partyId.isNotBlank()) d.suppliers.map { if (it.id == c.partyId) it.copy(owed = it.owed + c.amount) else it } else d.suppliers,
-            moves = if (bounced && c.incoming && c.partyId.isNotBlank()) d.moves + CashMove("m$now", now, sid, "collect", "CHEQUE", -c.amount, who, c.partyId, "شيك مرتد رقم ${c.number}") else d.moves,
-            log = d.log + LogEntry(now, who, "شيك رقم ${c.number} (${c.party}): " + if (bounced) "ارتد" else "اتحصّل"))
-    }
-}
-
 // ---------- مرتجعات المبيعات ----------
 /** مرتجع جزئي أو كامل: qtys = كمية مرتجعة لكل سطر (برقم السطر، بنفس وحدة البيع). method = CASH / CUSTOMER / OTHER. */
 fun AppModel.returnSale(invoiceId: String, qtys: Map<Int, Long>, method: String, customerId: String = "", restock: Boolean = true): ReturnRec? {
@@ -196,7 +166,10 @@ fun AppModel.returnSale(invoiceId: String, qtys: Map<Int, Long>, method: String,
             if (last) l.baseMilli - done.sumOf { it.baseMilli } else l.baseMilli * q / l.qtyMilli)
     }
     if (parts.isEmpty()) { fail("اختار كمية للمرتجع"); return null }
-    val amount = parts.sumOf { it.amount }; val cost = parts.sumOf { it.cost }
+    val base = parts.sumOf { it.amount }; val cost = parts.sumOf { it.cost }
+    // الضريبة المضافة بتترد بنسبتها مع المرتجع. المضمّنة أصلاً جوّه سعر السطر.
+    val amount = if (inv.tax > 0 && !inv.taxInclusive && inv.total > inv.tax) base * inv.total / (inv.total - inv.tax) else base
+    val retTax = if (inv.tax <= 0) 0L else if (inv.taxInclusive) base * inv.tax / inv.total else amount - base
     val who = me.name; val sid = currentShift?.id ?: ""
     var made: ReturnRec? = null
     val ok = update { d ->
@@ -205,7 +178,7 @@ fun AppModel.returnSale(invoiceId: String, qtys: Map<Int, Long>, method: String,
             val ps = parts.filter { inv.lines[it.lineIdx].itemId == i.id }
             if (ps.isEmpty() || !restock) i else i.copy(qtyMilli = i.qtyMilli + ps.sumOf { it.baseMilli }, layers = i.layers + CostLayer(now, ps.sumOf { it.baseMilli }, ps.sumOf { it.cost }))
         }
-        val rec = ReturnRec("r$now", now, invoiceId, inv.no, who, parts, amount, cost, method, cust)
+        val rec = ReturnRec("r$now", now, invoiceId, inv.no, who, parts, amount, cost, method, cust, retTax)
         made = rec
         val wasted = if (restock) emptyList() else parts.map { p -> WasteRec("w$now-${p.lineIdx}", now, who, inv.lines[p.lineIdx].itemId, inv.lines[p.lineIdx].name, p.baseMilli, p.cost, "مرتجع بدون إرجاع للمخزون (فاتورة ${inv.no})") }
         d.copy(items = items, returns = d.returns + rec, waste = d.waste + wasted,
@@ -233,5 +206,6 @@ fun AppModel.setDeliveryStatus(id: String, status: String): Boolean {
 
 // ---------- الطابعة والنسخ الاحتياطي ----------
 fun AppModel.setPrinter(p: PrinterConfig): Boolean = update { it.copy(printer = p) }
+fun AppModel.setTax(t: TaxConfig): Boolean = update { it.copy(tax = t) }
 fun AppModel.setShopName(n: String): Boolean = update { it.copy(shopName = n.trim()) }
 fun AppModel.setScaleMode(m: String): Boolean = update { it.copy(scaleMode = m) }

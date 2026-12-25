@@ -14,7 +14,9 @@ data class PayPart(val method: String, val amount: Long)
 @Serializable
 data class Invoice(val id: String, val no: Int, val at: Long, val cashier: String, val shiftId: String, val lines: List<SaleLine>,
     val total: Long, val parts: List<PayPart>, val change: Long = 0, val changeTo: String = "CASH", val customerId: String = "",
-    val onCredit: Long = 0, val note: String = "", val voided: Boolean = false, val voidedBy: String = "", val voidReason: String = "")
+    val onCredit: Long = 0, val note: String = "", val voided: Boolean = false, val voidedBy: String = "", val voidReason: String = "",
+    /** الضريبة اللي جوّه total (مضافة أو مضمّنة). */
+    val tax: Long = 0, val taxInclusive: Boolean = false)
 
 @Serializable
 data class Shift(val id: String, val employee: String, val openedAt: Long, val openingCash: Long, val closedAt: Long = 0,

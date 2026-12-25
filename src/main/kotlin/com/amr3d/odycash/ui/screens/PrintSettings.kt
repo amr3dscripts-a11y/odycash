@@ -20,6 +20,7 @@ import com.amr3d.odycash.model.*
 
 import com.amr3d.odycash.*
 import com.amr3d.odycash.print.Printing
+import com.amr3d.odycash.core.Tax
 
 @Composable
 fun ShopAndPrinterCards(model: AppModel) {
@@ -35,6 +36,23 @@ fun ShopAndPrinterCards(model: AppModel) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(d.scaleMode == "weight", { model.setScaleMode("weight") }, { Text("الوزن بالجرام") })
             FilterChip(d.scaleMode == "price", { model.setScaleMode("price") }, { Text("السعر بالقروش") })
+        }
+    }
+    var taxPct by remember { mutableStateOf(Tax.pctText(d.tax.bp)) }
+    CardBox {
+        Text("الضريبة", fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) { Switch(d.tax.enabled, { model.setTax(d.tax.copy(enabled = it)) }); Text("  تفعيل الضريبة على الفواتير") }
+        if (d.tax.enabled) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(taxPct, { taxPct = it }, label = { Text("النسبة ٪") }, singleLine = true, modifier = Modifier.width(140.dp))
+                Button({ Tax.parseBp(taxPct)?.let { model.setTax(d.tax.copy(bp = it)) } }, enabled = Tax.parseBp(taxPct)?.let { it != d.tax.bp } == true) { Text("حفظ النسبة") }
+            }
+            if (Tax.parseBp(taxPct) == null) Text("اكتب نسبة صحيحة (مثلًا 14)", color = MaterialTheme.colorScheme.error)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(!d.tax.inclusive, { model.setTax(d.tax.copy(inclusive = false)) }, { Text("بتتضاف فوق السعر") })
+                FilterChip(d.tax.inclusive, { model.setTax(d.tax.copy(inclusive = true)) }, { Text("مضمّنة في السعر") })
+            }
+            Text(if (d.tax.inclusive) "الأسعار اللي في الأصناف شاملة الضريبة. الفاتورة بتوضّح حصة الضريبة بس." else "الضريبة بتتحسب على مجموع الفاتورة وتتضاف عليه. التغيير بيسري على الفواتير الجديدة بس.", style = MaterialTheme.typography.bodySmall)
         }
     }
     val p = d.printer

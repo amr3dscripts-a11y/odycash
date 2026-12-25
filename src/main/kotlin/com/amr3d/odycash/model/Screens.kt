@@ -32,7 +32,6 @@ object Screens {
         Screen("supply-orders", "طلبات التوريد", "supply"),
         Screen("shifts", "الدرج والورديات", "money"), Screen("expenses", "المصروفات", "money"),
         Screen("customers", "العملاء والآجل", "money", needs = "credit"),
-        Screen("cheques", "الشيكات", "money", setOf("super", "cloth", "gold"), needs = "credit"),
         Screen("permissions", "الموظفين والصلاحيات", "team"),
         Screen("settings", "الإعدادات", "settings"), Screen("backup", "النسخ الاحتياطي", "settings"),
     )
@@ -41,5 +40,5 @@ object Screens {
     }
     /** الصفحات اللي اتبنت فعلًا. الباقي بيظهر "في الطريق". */
     fun isBuilt(activityId: String, screenId: String) = (screenId == "sale" && activityId == "super") ||
-        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer", "mobile-items", "shifts", "expenses", "invoices", "customers", "day", "summary", "exceptions", "permissions", "reports", "backup", "offers", "price-raise", "stocktake", "waste", "production", "supplier-return", "purchases", "supply-orders", "cheques", "returns", "delivery") || (screenId == "dead" && activityId == "super")
+        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer", "mobile-items", "shifts", "expenses", "invoices", "customers", "day", "summary", "exceptions", "permissions", "reports", "backup", "offers", "price-raise", "stocktake", "waste", "production", "supplier-return", "purchases", "supply-orders", "returns", "delivery") || (screenId == "dead" && activityId == "super")
 }

@@ -13,16 +13,15 @@ data class OfferDef(val id: String, val name: String, val pct: Int, val itemIds:
 @Serializable data class WasteRec(val id: String, val at: Long, val who: String, val itemId: String, val name: String, val qtyMilli: Long, val cost: Long, val reason: String)
 
 @Serializable data class RetPart(val lineIdx: Int, val qtyMilli: Long, val amount: Long, val cost: Long, val baseMilli: Long)
-@Serializable data class ReturnRec(val id: String, val at: Long, val invoiceId: String, val no: Int, val who: String, val parts: List<RetPart>, val amount: Long, val cost: Long, val method: String, val customerId: String = "")
+@Serializable data class ReturnRec(val id: String, val at: Long, val invoiceId: String, val no: Int, val who: String, val parts: List<RetPart>, val amount: Long, val cost: Long, val method: String, val customerId: String = "", val tax: Long = 0)
 
 @Serializable
 data class Delivery(val id: String, val invoiceId: String, val no: Int, val at: Long, val customer: String, val phone: String, val address: String,
     val fee: Long = 0, val courier: String = "", val status: String = "pending", val note: String = "", val feeBooked: Boolean = false)
 
-/** incoming = شيك استلمناه من عميل. وإلا شيك دفعناه لمورد. status = pending / cleared / bounced. */
+/** الضريبة: bp = النسبة بالـbasis points (١٤٪ = 1400). inclusive = مضمّنة في السعر، وإلا بتتضاف فوقه. */
 @Serializable
-data class Cheque(val id: String, val incoming: Boolean, val party: String, val partyId: String = "", val number: String, val bank: String = "",
-    val amount: Long, val dueAt: Long, val status: String = "pending", val note: String = "")
+data class TaxConfig(val enabled: Boolean = false, val bp: Int = 1400, val inclusive: Boolean = false)
 
 @Serializable data class OrderLine(val itemId: String, val name: String, val qtyMilli: Long)
 @Serializable data class SupplyOrder(val id: String, val at: Long, val supplierName: String, val lines: List<OrderLine>, val sent: Boolean = false)

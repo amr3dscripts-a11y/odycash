@@ -39,6 +39,7 @@ object Printing {
             o += RLine("  ${Inv.text(l.qtyMilli, 3)} × ${Money.fmt(l.unit)}" + if (l.offerPct > 0) "  (عرض ${l.offerPct}٪)" else "", "")
         }
         o += RLine(sep = true)
+        if (inv.tax > 0) { if (!inv.taxInclusive) o += RLine("المجموع قبل الضريبة", Money.fmt(inv.total - inv.tax)); o += RLine(if (inv.taxInclusive) "شامل ضريبة" else "الضريبة", Money.fmt(inv.tax)) }
         o += RLine("الإجمالي", Money.fmt(inv.total), bold = true, big = true)
         inv.parts.forEach { o += RLine(methodNames[it.method] ?: it.method, Money.fmt(it.amount)) }
         if (inv.change > 0) o += RLine("الباقي", Money.fmt(inv.change))

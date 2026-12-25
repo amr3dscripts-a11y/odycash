@@ -55,7 +55,6 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "receive", "purchases", "suppliers", "supplier-return", "supply-orders" -> "receive"
                     "stocktake", "dead", "transfer", "mobile-items", "waste", "production" -> "stock"
                     "returns" -> "refund"
-                    "cheques" -> "receive"
                     "permissions", "settings", "backup" -> "admin"
                     else -> null
                 }
@@ -87,7 +86,6 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "supplier-return" -> com.amr3d.odycash.ui.screens.SupplierReturnScreen(model)
                     "purchases" -> com.amr3d.odycash.ui.screens.PurchasesScreen(model)
                     "supply-orders" -> com.amr3d.odycash.ui.screens.SupplyOrdersScreen(model)
-                    "cheques" -> com.amr3d.odycash.ui.screens.ChequesScreen(model)
                     "returns" -> com.amr3d.odycash.ui.screens.ReturnsScreen(model)
                     "delivery" -> com.amr3d.odycash.ui.screens.DeliveryScreen(model)
                     else -> Placeholder(current)

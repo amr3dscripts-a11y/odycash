@@ -28,7 +28,9 @@ object Ledger {
             moves.filter { it.shiftId == sh.id && it.method == "CASH" }.sumOf { it.amount }
 
     fun sales(invs: List<Invoice>): Long = invs.filter { !it.voided }.sumOf { it.total }
-    fun profit(invs: List<Invoice>): Long = invs.filter { !it.voided }.sumOf { i -> i.total - i.lines.sumOf { it.cost } }
+    /** الربح من غير الضريبة (الضريبة مش ربح). */
+    fun profit(invs: List<Invoice>): Long = invs.filter { !it.voided }.sumOf { i -> i.total - i.tax - i.lines.sumOf { it.cost } }
+    fun tax(invs: List<Invoice>): Long = invs.filter { !it.voided }.sumOf { it.tax }
 
     fun startOfDay(now: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
         Instant.ofEpochMilli(now).atZone(zone).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()

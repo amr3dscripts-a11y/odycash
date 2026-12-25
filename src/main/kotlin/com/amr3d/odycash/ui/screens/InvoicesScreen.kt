@@ -65,6 +65,7 @@ private fun InvoiceDetail(model: AppModel, inv: Invoice, customer: String?, onCl
             Text("${fmtTime(inv.at)} · ${inv.cashier}" + (customer?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodySmall)
             inv.lines.forEach { l -> Text("${l.name}  ×${Inv.text(l.qtyMilli, 3)}  =  ${Money.fmt(l.total)}" + if (l.offerPct > 0) "  (عرض ${l.offerPct}٪)" else "") }
             HorizontalDivider()
+            if (inv.tax > 0) Text((if (inv.taxInclusive) "شامل ضريبة: " else "الضريبة: ") + Money.fmt(inv.tax))
             Text("الإجمالي: ${Money.fmt(inv.total)}", fontWeight = FontWeight.Bold)
             inv.parts.forEach { p -> Text("${methodLabels[p.method] ?: p.method}: ${Money.fmt(p.amount)}") }
             if (inv.onCredit > 0) Text("آجل على العميل: ${Money.fmt(inv.onCredit)}")

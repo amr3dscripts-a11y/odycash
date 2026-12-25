@@ -25,7 +25,7 @@ data class AppData(val schema: Int = 1, val shopName: String = "", val activityI
     val employees: List<com.amr3d.odycash.model.Employee> = emptyList(), val ownerCode: String = "",
     val offers: List<com.amr3d.odycash.model.OfferDef> = emptyList(), val recipes: List<com.amr3d.odycash.model.Recipe> = emptyList(),
     val waste: List<com.amr3d.odycash.model.WasteRec> = emptyList(), val returns: List<com.amr3d.odycash.model.ReturnRec> = emptyList(),
-    val deliveries: List<com.amr3d.odycash.model.Delivery> = emptyList(), val cheques: List<com.amr3d.odycash.model.Cheque> = emptyList(),
+    val deliveries: List<com.amr3d.odycash.model.Delivery> = emptyList(), val tax: com.amr3d.odycash.model.TaxConfig = com.amr3d.odycash.model.TaxConfig(),
     val supplyOrders: List<com.amr3d.odycash.model.SupplyOrder> = emptyList(),
     val printer: com.amr3d.odycash.model.PrinterConfig = com.amr3d.odycash.model.PrinterConfig(),
     /** باركود الميزان: weight = القيمة جرامات، price = القيمة سعر بالقروش. */

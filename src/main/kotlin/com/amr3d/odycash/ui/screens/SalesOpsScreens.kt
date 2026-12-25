@@ -158,7 +158,8 @@ fun ReportsScreen(model: AppModel) {
     val invs = d.invoices.filter { it.at >= from }; val live = invs.filter { !it.voided }
     val rets = d.returns.filter { it.at >= from }
     val sales = Ledger.sales(live); val retAmt = rets.sumOf { it.amount }
-    val gross = Ledger.profit(live) - (retAmt - rets.sumOf { it.cost })
+    val retTax = rets.sumOf { it.tax }
+    val gross = Ledger.profit(live) - (retAmt - retTax - rets.sumOf { it.cost })
     val waste = d.waste.filter { it.at >= from }.sumOf { it.cost }
     val exp = -d.moves.filter { it.kind == "expense" && it.at >= from }.sumOf { it.amount }
     val topItems = live.flatMap { it.lines }.groupBy { it.name }.map { (n, ls) -> Triple(n, ls.sumOf { it.qtyMilli }, ls.sumOf { it.total }) }.sortedByDescending { it.third }.take(10)
@@ -167,6 +168,7 @@ fun ReportsScreen(model: AppModel) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CardBox {
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { Stat("المبيعات", Money.fmt(sales)); Stat("المرتجعات", Money.fmt(retAmt)); Stat("الصافي", Money.fmt(sales - retAmt)); Stat("عدد الفواتير", live.size.toString()); Stat("متوسط الفاتورة", Money.fmt(if (live.isEmpty()) 0 else sales / live.size)) }
+                if (d.tax.enabled || Ledger.tax(live) > 0) Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { Stat("الضريبة المحصّلة (بعد المرتجعات)", Money.fmt(Ledger.tax(live) - retTax)); Stat("المبيعات من غير ضريبة", Money.fmt(sales - Ledger.tax(live) - (retAmt - retTax))) }
                 Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) { Stat("الربح (قبل المصروفات)", Money.fmt(gross)); Stat("الهالك", Money.fmt(waste)); Stat("المصروفات", Money.fmt(exp)); Stat("صافي الربح", Money.fmt(gross - waste - exp), warn = gross - waste - exp < 0) }
             }
             CardBox { Text("حسب طريقة الدفع", fontWeight = FontWeight.Bold); Ledger.methodTotals(live).forEach { (m, v) -> Text("${methodLabels[m] ?: m}: ${Money.fmt(v)}") } }
