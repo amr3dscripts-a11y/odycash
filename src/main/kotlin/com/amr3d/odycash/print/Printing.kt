@@ -4,7 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.amr3d.odycash.AppModel
+import com.amr3d.odycash.core.Ledger
 import com.amr3d.odycash.core.Money
+import com.amr3d.odycash.model.Shift
 import com.amr3d.odycash.model.Inv
 import com.amr3d.odycash.model.Invoice
 import com.amr3d.odycash.model.PrinterConfig
@@ -150,6 +152,39 @@ object Printing {
         if (!cfg.enabled || (auto && !cfg.autoPrint)) return
         val cust = model.data.customers.firstOrNull { it.id == inv.customerId }?.name
         send(cfg, receipt(inv, model.data.shopName, cfg, cust))
+    }
+
+    /** تقرير الوردية: مبيعات، طرق الدفع، حركة الدرج، المتوقع والمعدود. */
+    fun shiftReport(model: AppModel, sh: Shift): List<RLine> {
+        val d = model.data; val cfg = d.printer
+        val invs = d.invoices.filter { it.shiftId == sh.id }; val live = invs.filter { !it.voided }; val mv = d.moves.filter { it.shiftId == sh.id }
+        val o = mutableListOf<RLine>()
+        o += RLine(label = d.shopName.ifBlank { "اودي كاش" }, center = true, big = true, bold = true)
+        o += RLine(label = "تقرير وردية", center = true, bold = true); o += RLine(sep = true)
+        o += RLine("الموظف", sh.employee); o += RLine("فتحت", stamp(sh.openedAt)); if (sh.closedAt > 0) o += RLine("اتقفلت", stamp(sh.closedAt))
+        o += RLine(sep = true)
+        o += RLine("عدد الفواتير", live.size.toString()); if (invs.size > live.size) o += RLine("فواتير ملغية", (invs.size - live.size).toString())
+        o += RLine("إجمالي المبيعات", Money.fmt(Ledger.sales(live)), bold = true)
+        if (live.any { it.tax > 0 }) o += RLine("منها ضريبة", Money.fmt(Ledger.tax(live)))
+        Ledger.methodTotals(invs).forEach { (m, v) -> o += RLine(methodNames[m] ?: m, Money.fmt(v)) }
+        o += RLine(sep = true)
+        o += RLine("رصيد الافتتاح", Money.fmt(sh.openingCash))
+        o += RLine("كاش المبيعات", Money.fmt(live.sumOf { Ledger.cashIn(it) }))
+        o += RLine("تحصيلات كاش", Money.fmt(mv.filter { it.kind == "collect" && it.method == "CASH" }.sumOf { it.amount }))
+        o += RLine("مصروفات من الدرج", Money.fmt(-mv.filter { it.kind == "expense" && it.method == "CASH" }.sumOf { it.amount }))
+        o += RLine("سداد موردين", Money.fmt(-mv.filter { it.kind == "supplier" }.sumOf { it.amount }))
+        o += RLine("إدخال/سحب يدوي", Money.fmt(mv.filter { it.kind == "in" || it.kind == "out" }.sumOf { it.amount }))
+        o += RLine("مرتجعات كاش", Money.fmt(-mv.filter { it.kind == "refund" && it.method == "CASH" }.sumOf { it.amount }))
+        o += RLine(sep = true)
+        val exp = if (sh.closedAt == 0L) Ledger.expectedCash(sh, d.invoices, d.moves) else sh.expectedCash
+        o += RLine("المتوقع في الدرج", Money.fmt(exp), bold = true)
+        if (sh.closedAt > 0) { o += RLine("المعدود", Money.fmt(sh.countedCash), bold = true); val df = sh.countedCash - exp; o += RLine(if (df == 0L) "الدرج مظبوط" else if (df > 0) "زيادة" else "عجز", if (df == 0L) "" else Money.fmt(kotlin.math.abs(df)), bold = true) }
+        return o
+    }
+    fun printShift(model: AppModel, sh: Shift) {
+        val cfg = model.data.printer
+        if (!cfg.enabled) { status = "فعّل الطباعة من الإعدادات"; return }
+        send(cfg, shiftReport(model, sh))
     }
 
     fun testPage(model: AppModel) {

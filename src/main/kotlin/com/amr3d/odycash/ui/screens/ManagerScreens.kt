@@ -28,7 +28,7 @@ fun DayScreen(model: AppModel) {
     val invs = if (sh == null) emptyList() else d.invoices.filter { it.shiftId == sh.id }
     val moves = if (sh == null) emptyList() else d.moves.filter { it.shiftId == sh.id }
     val live = invs.filter { !it.voided }
-    ScreenBox("آخر اليوم", actions = { if (model.currentShift != null) Button({ closing = true }) { Text("قفل الوردية") } }) {
+    ScreenBox("آخر اليوم", actions = { if (sh != null) OutlinedButton({ com.amr3d.odycash.print.Printing.printShift(model, sh) }) { Text("طباعة التقرير") }; if (model.currentShift != null) Button({ closing = true }) { Text("قفل الوردية") } }) {
         if (sh == null) { Text("مفيش ورديات لسه."); return@ScreenBox }
         Text((if (sh.closedAt == 0L) "الوردية المفتوحة" else "آخر وردية مقفولة") + ": ${sh.employee} من ${fmtTime(sh.openedAt)}" + if (sh.closedAt > 0) " لحد ${fmtTime(sh.closedAt)}" else "", fontWeight = FontWeight.Bold)
         CardBox {
