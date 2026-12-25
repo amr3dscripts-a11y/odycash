@@ -59,6 +59,36 @@ object GoogleSync {
 
     fun unlink() { auth?.unlink(); linked = false; status = "اتفك الربط" }
 
+    private const val BACKUP = "odycash-backup-"
+    var backups by mutableStateOf<List<String>>(emptyList()); private set
+
+    /** نسخة على الدرايف بتاريخ النهارده (بنحتفظ بآخر ٧). بتتنده من خيط خلفي. */
+    private fun uploadBackup(a: DriveApi, text: String, day: String) {
+        a.upsert("$BACKUP$day.json", text)
+        a.list("name contains '$BACKUP' and trashed=false", 50).drop(7).forEach { runCatching { a.delete(it.id) } }
+    }
+    suspend fun backupNow(model: AppModel): String {
+        val a = api ?: return "الربط مش شغال"
+        val text = model.backupText() ?: return "مفيش بيانات تتنسخ"
+        val day = java.time.LocalDate.now(zone).toString()
+        return try {
+            withContext(Dispatchers.IO) { uploadBackup(a, text, day) }
+            model.update { it.copy(lastBackupDay = day) }; "اتحفظت نسخة على الدرايف ($day)"
+        } catch (t: Throwable) { "فشل: ${t.message}" }
+    }
+    suspend fun listBackups(): List<Pair<String, String>> {
+        val a = api ?: return emptyList()
+        return try { withContext(Dispatchers.IO) { a.list("name contains '$BACKUP' and trashed=false", 50).map { it.id to it.name } } } catch (t: Throwable) { emptyList() }
+    }
+    suspend fun restoreBackup(model: AppModel, fileId: String): Boolean {
+        val a = api ?: return false
+        return try {
+            val text = withContext(Dispatchers.IO) { a.read(fileId) }
+            val tmp = java.io.File.createTempFile("ody-restore", ".json"); tmp.writeText(text)
+            val ok = model.restoreFrom(tmp); tmp.delete(); ok
+        } catch (t: Throwable) { false }
+    }
+
     private class Result(val requests: List<MobileRequest>, val done: Set<String>)
 
     suspend fun syncNow(model: AppModel) {
@@ -74,6 +104,8 @@ object GoogleSync {
             val n = model.addToInbox(res.requests)
             synchronized(pending) { res.done.forEach { pending.remove(it) } }
             lastSyncMs = System.currentTimeMillis()
+            val day = java.time.LocalDate.now(zone).toString()
+            if (model.data.lastBackupDay != day) backupNow(model)
             status = if (n > 0) "استلمت $n صنف جديد من الموبايل" else "اتزامن"
         } catch (t: Throwable) {
             status = "فشلت المزامنة: ${t.message ?: t.javaClass.simpleName}"

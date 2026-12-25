@@ -89,6 +89,8 @@ private fun ItemDialog(old: StockItem?, activity: BusinessType, model: AppModel,
     var price by remember { mutableStateOf(old?.let { Inv.text(it.price, 2) } ?: "") }
     var qty by remember { mutableStateOf(old?.let { Inv.text(it.qtyMilli, 3) } ?: "") }
     var min by remember { mutableStateOf(old?.let { Inv.text(it.minMilli, 3) } ?: "") }
+    var wq by remember { mutableStateOf(old?.let { Inv.text(it.warehouseMilli, 3) } ?: "") }
+    var plu by remember { mutableStateOf(old?.plu ?: "") }
     var boxQ by remember { mutableStateOf(old?.boxQty?.takeIf { it > 0 }?.toString() ?: "") }
     var boxP by remember { mutableStateOf(old?.boxPrice?.takeIf { it > 0 }?.let { Inv.text(it, 2) } ?: "") }
     var err by remember { mutableStateOf("") }
@@ -97,19 +99,23 @@ private fun ItemDialog(old: StockItem?, activity: BusinessType, model: AppModel,
         val qm = if (qty.isBlank()) 0L else Inv.parse(qty, 3); val mm = if (min.isBlank()) 0L else Inv.parse(min, 3)
         val bq = if (boxQ.isBlank()) 0 else boxQ.trim().toIntOrNull(); val bp = if (boxP.isBlank()) 0L else Inv.parse(boxP, 2)
         val bc = barcode.trim()
+        val wm = if (wq.isBlank()) 0L else Inv.parse(wq, 3)
         err = when {
             name.isBlank() -> "اكتب اسم الصنف"
             p == null || p <= 0 -> "اكتب سعر بيع صحيح"
             c == null || qm == null || mm == null || qm < 0 || mm < 0 -> "في رقم مش صحيح"
             bq == null || bq < 0 || bq == 1 -> "عدد القطع في العلبة لازم يكون ٢ أو أكتر"
             bq > 1 && (unit != "قطعة" || bp == null || bp <= 0) -> "العلبة للأصناف بالقطعة، واكتب سعر بيع العلبة"
+            wm == null || wm < 0 -> "رصيد المخزن مش صحيح"
+            plu.isNotBlank() && (plu.trim().length != 5 || !plu.trim().all { it.isDigit() }) -> "كود الميزان لازم يكون ٥ أرقام"
+            plu.isNotBlank() && model.data.items.any { it.plu == plu.trim() && it.id != old?.id } -> "كود الميزان مستخدم لصنف تاني"
             bc.isNotEmpty() && model.data.items.any { it.barcode == bc && it.id != old?.id } -> "الباركود ده مستخدم لصنف تاني"
             else -> ""
         }
         if (err.isNotEmpty()) return
         val base = old ?: StockItem("i${System.currentTimeMillis()}", "")
         val layers = if (old == null && qm!! > 0 && c!! > 0) listOf(CostLayer(System.currentTimeMillis(), qm, c * qm / 1000)) else base.layers
-        val item = base.copy(name = name.trim(), group = group.trim(), unit = unit, barcode = bc, cost = c!!, price = p!!, qtyMilli = qm!!, minMilli = mm!!,
+        val item = base.copy(name = name.trim(), group = group.trim(), unit = unit, barcode = bc, cost = c!!, price = p!!, qtyMilli = qm!!, minMilli = mm!!, warehouseMilli = if (model.data.features.warehouse) wm!! else base.warehouseMilli, plu = plu.trim(),
             boxQty = bq!!, boxPrice = if (bq > 1) bp!! else 0, layers = layers)
         if (model.update { s -> s.copy(items = if (old == null) s.items + item else s.items.map { if (it.id == old.id) item else it }) }) onClose()
     }
@@ -130,6 +136,8 @@ private fun ItemDialog(old: StockItem?, activity: BusinessType, model: AppModel,
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedTextField(qty, { qty = it }, Modifier.weight(1f), label = { Text("الرصيد ($unit)") }, singleLine = true)
                 OutlinedTextField(min, { min = it }, Modifier.weight(1f), label = { Text("حد التنبيه") }, singleLine = true) }
+            if (model.data.features.warehouse) OutlinedTextField(wq, { wq = it }, label = { Text("رصيد المخزن ($unit)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            if (unit != "قطعة") OutlinedTextField(plu, { plu = it }, label = { Text("كود الميزان (٥ أرقام، اختياري)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             if (err.isNotEmpty()) Text(err, color = MaterialTheme.colorScheme.error)
         } }, confirmButton = { Button({ save() }) { Text("حفظ") } }, dismissButton = { TextButton(onClose) { Text("إلغاء") } })
 }

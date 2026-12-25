@@ -31,6 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amr3d.odycash.core.*
 import com.amr3d.odycash.AppModel
+import com.amr3d.odycash.offerRules
+import com.amr3d.odycash.reservedMilli
+import com.amr3d.odycash.scaleParse
 import com.amr3d.odycash.model.Customer
 import com.amr3d.odycash.model.Invoice
 import com.amr3d.odycash.model.Inv
@@ -44,7 +47,9 @@ private val methodName = mapOf(Method.CASH to "كاش", Method.VODAFONE_CASH to 
 @Composable
 fun SaleSuper(activity: BusinessType, model: AppModel) {
     val catalog = model.data.items.map { Product(Item(it.id, it.name, it.price), it.barcode, weighed = it.unit == "كيلو" || it.unit == "لتر", outOfStock = it.qtyMilli <= 0 && !model.data.allowSellBelowStock, boxQty = it.boxQty, boxPrice = it.boxPrice) }
-    val engine = remember { PricingEngine(SampleCatalog.offers) }
+    val rules = model.offerRules()
+    val engine = PricingEngine(rules)
+    var inquiry by remember { mutableStateOf(false) }
     val cart = model.cart
     var query by remember { mutableStateOf("") }
     var weigh by remember { mutableStateOf<Product?>(null) }
@@ -64,9 +69,10 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         val box = id.endsWith("#box")
         val st = model.data.items.firstOrNull { x -> x.id == id.substringBefore("#box") } ?: return q
         val f = if (box) st.boxQty.coerceAtLeast(1) else 1
-        if (q * f <= st.qtyMilli) return q
-        note = "المتاح من ${st.name}: ${Inv.fmtShop(st, st.qtyMilli)} بس"
-        return if (box) (st.qtyMilli / f / 1000) * 1000 else st.qtyMilli
+        val avail = (st.qtyMilli - model.reservedMilli(st.id)).coerceAtLeast(0)
+        if (q * f <= avail) return q
+        note = "المتاح من ${st.name}: ${Inv.fmtShop(st, avail)} بس" + if (avail < st.qtyMilli) " (والباقي محجوز في فواتير معلّقة)" else ""
+        return if (box) (avail / f / 1000) * 1000 else avail
     }
     fun move(d: Int): Boolean { val l = totals.lines; if (l.isEmpty()) return false
         val i = l.indexOfFirst { it.line.item.id == sel }
@@ -84,6 +90,8 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
     fun pick(p: Product) { if (p.outOfStock) { note = "${p.item.name} خلص"; return }; note = ""; if (p.weighed) weigh = p else if (p.boxQty > 1) boxFor = p else addLine(p, 1000) }
     fun scan() {
         val q = query.trim(); query = ""
+        val sc = model.scaleParse(q)
+        if (sc != null) { val sp = catalog.firstOrNull { x -> x.item.id == sc.first.id }; if (sp != null) { if (sp.outOfStock) note = "${sp.item.name} خلص" else { note = ""; addLine(sp, sc.second) }; return } }
         val p = catalog.firstOrNull { it.barcode == q } ?: catalog.firstOrNull { q.isNotEmpty() && it.item.name.contains(q) }
         if (p != null) pick(p) else note = "مفيش صنف بالباركود أو الاسم ده"
     }
@@ -95,6 +103,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         else when (e.key) {
             Key.DirectionDown -> move(1)
             Key.DirectionUp -> move(-1)
+            Key.F9 -> { inquiry = true; true }
             Key.Delete -> { val id = sel; if (id != null) { cart.removeAll { it.item.id == id }; sel = null; true } else false }
             Key.Plus, Key.Equals, Key.NumPadAdd -> bump(1)
             Key.Minus, Key.NumPadSubtract -> bump(-1)
@@ -108,7 +117,7 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
             if (note.isNotEmpty()) Text(note, color = MaterialTheme.colorScheme.error)
             LazyVerticalGrid(GridCells.Adaptive(160.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 items(catalog) { p ->
-                    val offer = SampleCatalog.offers.firstOrNull { p.item.id in it.itemIds }
+                    val offer = rules.firstOrNull { p.item.id in it.itemIds }
                     Card(Modifier.clickable { pick(p) }, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.padding(12.dp).heightIn(min = 84.dp)) {
@@ -163,9 +172,10 @@ fun SaleSuper(activity: BusinessType, model: AppModel) {
         if (model.currentShift == null) OpenShiftDialog(model) { paying = false }
         else PayDialog(activity, model, totals.total, { paying = false }) { tenders, ct, cid ->
             val inv = model.completeSale(totals, tenders, ct, cid, note)
-            if (inv != null) { cart.clear(); note = ""; done = inv; paying = false }
+            if (inv != null) { cart.clear(); note = ""; done = inv; paying = false; com.amr3d.odycash.print.Printing.printInvoice(model, inv, auto = true) }
         }
     }
+    if (inquiry) InquiryDialog(model, rules) { inquiry = false }
     done?.let { inv ->
         AlertDialog({ done = null }, title = { Text("تمت الفاتورة رقم ${inv.no}", fontWeight = FontWeight.Bold) }, text = {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -298,4 +308,28 @@ private fun WeightField(qtyMilli: Long, id: String, maxQty: Long, onChange: (Lon
             singleLine = true, textStyle = TextStyle(fontSize = 17.sp, color = MaterialTheme.colorScheme.onSurface), cursorBrush = SolidColor(MaterialTheme.colorScheme.primary))
         TextButton({ grams = !grams }, contentPadding = PaddingValues(6.dp, 0.dp)) { Text(if (grams) "جرام" else "كيلو", fontSize = 14.sp) }
     }
+}
+
+
+/** استعلام عن صنف (F9): السعر والرصيد والعرض من غير ما يدخل الفاتورة. */
+@Composable
+private fun InquiryDialog(model: AppModel, rules: List<OfferRule>, onClose: () -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val fr = remember { FocusRequester() }
+    LaunchedEffect(Unit) { runCatching { fr.requestFocus() } }
+    val s = q.trim()
+    val res = if (s.isEmpty()) emptyList() else (model.scaleParse(s)?.first?.let { listOf(it) } ?: model.data.items.filter { it.barcode == s || it.name.contains(s) }.take(6))
+    AlertDialog(onClose, title = { Text("استعلام عن صنف (F9)") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(q, { q = it }, Modifier.focusRequester(fr), singleLine = true, label = { Text("امسح الباركود أو اكتب الاسم") })
+        if (s.isNotEmpty() && res.isEmpty()) Text("مفيش صنف بالاسم أو الباركود ده")
+        res.forEach { i ->
+            val offer = rules.firstOrNull { i.id in it.itemIds }
+            Column {
+                Text(i.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                Text("السعر: ${Money.fmt(i.price)}" + (if (offer != null) "  (عرض ${offer.pct}٪ ← ${Money.fmt(i.price - i.price * offer.pct / 100)})" else "") + (if (i.boxQty > 1) "  · العلبة ${Money.fmt(i.boxPrice)}" else ""))
+                Text("المحل: ${Inv.fmtShop(i, i.qtyMilli)}" + (if (model.data.features.warehouse) "  · المخزن: ${Inv.fmtShop(i, i.warehouseMilli)}" else ""))
+                HorizontalDivider()
+            }
+        }
+    } }, confirmButton = { Button(onClose) { Text("إغلاق") } })
 }

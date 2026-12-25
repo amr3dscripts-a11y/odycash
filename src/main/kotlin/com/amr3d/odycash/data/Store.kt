@@ -42,6 +42,7 @@ class Store(private val dir: File, private val keep: Int = 5) {
     fun exportTo(target: File): Result<Unit> = runCatching { Files.copy(main.toPath(), target.toPath(), REPLACE_EXISTING); Unit }
     /** يقرا ملف نسخة احتياطية من برا ويتأكد إنه سليم. null لو الملف باظ. */
     fun readExternal(f: File): AppData? = read(f)
+    fun mainText(): String? = if (main.exists()) runCatching { main.readText() }.getOrNull() else null
     fun autoBackups(): List<File> = (1..keep).map { bak(it) }.filter { it.exists() }
 
     fun save(d: AppData): Result<Unit> = runCatching {

@@ -17,6 +17,7 @@ import com.amr3d.odycash.AppModel
 import com.amr3d.odycash.core.Ledger
 import com.amr3d.odycash.core.Money
 import com.amr3d.odycash.model.*
+import com.amr3d.odycash.print.Printing
 
 @Composable
 fun InvoicesScreen(model: AppModel) {
@@ -71,6 +72,6 @@ private fun InvoiceDetail(model: AppModel, inv: Invoice, customer: String?, onCl
             if (inv.note.isNotBlank()) Text("ملاحظة: ${inv.note}")
             if (inv.voided) Text("اتلغت بواسطة ${inv.voidedBy}: ${inv.voidReason}", color = MaterialTheme.colorScheme.error)
         }
-    }, confirmButton = { TextButton(onClose) { Text("إغلاق") } },
+    }, confirmButton = { Row { TextButton({ Printing.printInvoice(model, inv) }) { Text("طباعة") }; TextButton(onClose) { Text("إغلاق") } } },
         dismissButton = { if (!inv.voided && model.can("refund")) TextButton({ voiding = true }) { Text("إلغاء الفاتورة", color = MaterialTheme.colorScheme.error) } })
 }

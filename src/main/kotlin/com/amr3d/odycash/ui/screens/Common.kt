@@ -103,3 +103,16 @@ fun CloseShiftDialog(model: AppModel, onDismiss: () -> Unit) {
     }, confirmButton = { Button({ if (v != null && v >= 0) result = model.closeShift(v, note) }, enabled = v != null && v >= 0) { Text("قفل") } },
         dismissButton = { TextButton(onDismiss) { Text("إلغاء") } })
 }
+
+/** بحث عن صنف بالاسم أو الباركود، وبيرجّع اللي يتختار. */
+@Composable
+fun ItemSearch(model: AppModel, label: String = "دوّر على صنف (اسم أو باركود)", onPick: (StockItem) -> Unit) {
+    var q by remember { mutableStateOf("") }
+    val res = if (q.isBlank()) emptyList() else model.data.items.filter { it.name.contains(q.trim()) || it.barcode == q.trim() }.take(6)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedTextField(q, { q = it }, label = { Text(label) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        res.forEach { i -> OutlinedButton({ onPick(i); q = "" }, Modifier.fillMaxWidth()) { Text("${i.name} · ${Inv.fmtShop(i, i.qtyMilli)}") } }
+    }
+}
+/** كمية من نص المستخدم (بالقطعة أو الكيلو...) لألف الوحدة. */
+fun parseQty(s: String): Long? = Inv.parse(s.trim().replace(',', '.'), 3)

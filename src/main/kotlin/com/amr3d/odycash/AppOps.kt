@@ -176,7 +176,7 @@ fun AppModel.setChequeStatus(id: String, status: String): Boolean {
 
 // ---------- مرتجعات المبيعات ----------
 /** مرتجع جزئي أو كامل: qtys = كمية مرتجعة لكل سطر (برقم السطر، بنفس وحدة البيع). method = CASH / CUSTOMER / OTHER. */
-fun AppModel.returnSale(invoiceId: String, qtys: Map<Int, Long>, method: String, customerId: String = ""): ReturnRec? {
+fun AppModel.returnSale(invoiceId: String, qtys: Map<Int, Long>, method: String, customerId: String = "", restock: Boolean = true): ReturnRec? {
     val inv = data.invoices.firstOrNull { it.id == invoiceId } ?: return null
     if (inv.voided) { fail("الفاتورة دي ملغية"); return null }
     val cust = customerId.ifBlank { inv.customerId }
@@ -203,11 +203,12 @@ fun AppModel.returnSale(invoiceId: String, qtys: Map<Int, Long>, method: String,
         val now = System.currentTimeMillis()
         val items = d.items.map { i ->
             val ps = parts.filter { inv.lines[it.lineIdx].itemId == i.id }
-            if (ps.isEmpty()) i else i.copy(qtyMilli = i.qtyMilli + ps.sumOf { it.baseMilli }, layers = i.layers + CostLayer(now, ps.sumOf { it.baseMilli }, ps.sumOf { it.cost }))
+            if (ps.isEmpty() || !restock) i else i.copy(qtyMilli = i.qtyMilli + ps.sumOf { it.baseMilli }, layers = i.layers + CostLayer(now, ps.sumOf { it.baseMilli }, ps.sumOf { it.cost }))
         }
         val rec = ReturnRec("r$now", now, invoiceId, inv.no, who, parts, amount, cost, method, cust)
         made = rec
-        d.copy(items = items, returns = d.returns + rec,
+        val wasted = if (restock) emptyList() else parts.map { p -> WasteRec("w$now-${p.lineIdx}", now, who, inv.lines[p.lineIdx].itemId, inv.lines[p.lineIdx].name, p.baseMilli, p.cost, "مرتجع بدون إرجاع للمخزون (فاتورة ${inv.no})") }
+        d.copy(items = items, returns = d.returns + rec, waste = d.waste + wasted,
             customers = if (method == "CUSTOMER") d.customers.map { if (it.id == cust) it.copy(balance = it.balance - amount) else it } else d.customers,
             moves = if (method == "CUSTOMER") d.moves else d.moves + CashMove("m$now", now, sid, "refund", if (method == "CASH") "CASH" else "OTHER", -amount, who, invoiceId, "مرتجع فاتورة ${inv.no}"),
             log = d.log + LogEntry(now, who, "مرتجع من فاتورة ${inv.no}: ${Money.fmt(amount)} (${when (method) { "CASH" -> "كاش من الدرج"; "CUSTOMER" -> "على حساب العميل"; else -> "غير كاش" }})"))

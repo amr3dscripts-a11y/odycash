@@ -266,6 +266,20 @@ class AppModel(private val store: Store, initial: Loaded) {
             lines.map { l -> PurchaseLine(l.itemId, d.items.first { it.id == l.itemId }.name, l.qtyMilli, l.costTotal, l.toWarehouse) }, total, paid)
         d.copy(items = items, suppliers = sups, purchases = d.purchases + p)
     }
+    // ---------- النسخ الاحتياطي ----------
+    fun exportBackup(dir: java.io.File): java.io.File? {
+        val f = java.io.File(dir, "odycash-backup-" + java.text.SimpleDateFormat("yyyyMMdd-HHmm").format(java.util.Date()) + ".json")
+        return if (store.exportTo(f).isSuccess) f else { error = "فشل حفظ النسخة"; null }
+    }
+    fun autoBackups(): List<java.io.File> = store.autoBackups()
+    fun backupText(): String? = store.mainText()
+    /** استرجاع نسخة: بيستبدل كل البيانات الحالية. بيتأكد إن الملف سليم الأول. */
+    fun restoreFrom(f: java.io.File): Boolean {
+        val d = store.readExternal(f) ?: return fail("الملف ده مش نسخة سليمة")
+        val who = me.name
+        return update { d.copy(log = d.log + LogEntry(System.currentTimeMillis(), who, "استرجاع نسخة احتياطية (${f.name})")) }
+    }
+
     /** سداد للمورد. لو fromDrawer بيطلع من الدرج (محتاج وردية مفتوحة). */
     fun paySupplier(id: String, amount: Long, fromDrawer: Boolean = false): Boolean {
         if (amount <= 0) { error = "اكتب مبلغ صحيح"; return false }

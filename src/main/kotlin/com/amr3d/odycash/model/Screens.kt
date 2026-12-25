@@ -18,6 +18,7 @@ object Screens {
         Screen("hall", "القاعة", "sale", setOf("ps")),
         Screen("invoices", "الفواتير", "sale"),
         Screen("exchange", "الاستبدال", "sale", setOf("cloth")),
+        Screen("returns", "المرتجعات والاستبدال", "sale", setOf("super")),
         Screen("gold-buy", "شراء ذهب مستعمل", "sale", setOf("gold")),
         Screen("delivery", "التوصيل", "sale", setOf("super", "rest")),
         Screen("stock", "المخزون", "stock"),
@@ -25,6 +26,7 @@ object Screens {
         Screen("stocktake", "الجرد", "stock"), Screen("mobile-items", "أصناف من الموبايل", "stock"),
         Screen("dead", "الراكد", "stock", setOf("super", "cloth")),
         Screen("price-raise", "رفع الأسعار", "stock"), Screen("offers", "العروض", "stock"),
+        Screen("waste", "الهالك والتالف", "stock", setOf("super")), Screen("production", "التصنيع داخل المحل", "stock", setOf("super")),
         Screen("receive", "استلام بضاعة", "supply"), Screen("purchases", "المشتريات", "supply"),
         Screen("suppliers", "الموردين", "supply"), Screen("supplier-return", "مرتجع مورد", "supply"),
         Screen("supply-orders", "طلبات التوريد", "supply"),
@@ -39,5 +41,5 @@ object Screens {
     }
     /** الصفحات اللي اتبنت فعلًا. الباقي بيظهر "في الطريق". */
     fun isBuilt(activityId: String, screenId: String) = (screenId == "sale" && activityId == "super") ||
-        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer", "mobile-items", "shifts", "expenses", "invoices", "customers", "day", "summary", "exceptions", "permissions")
+        (screenId == "stock" && activityId != "gold") || screenId in setOf("settings", "receive", "suppliers", "transfer", "mobile-items", "shifts", "expenses", "invoices", "customers", "day", "summary", "exceptions", "permissions", "reports", "backup", "offers", "price-raise", "stocktake", "waste", "production", "supplier-return", "purchases", "supply-orders", "cheques", "returns", "delivery") || (screenId == "dead" && activityId == "super")
 }

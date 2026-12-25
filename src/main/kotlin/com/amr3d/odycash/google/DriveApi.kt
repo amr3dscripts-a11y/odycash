@@ -53,6 +53,8 @@ class DriveApi(private val auth: GoogleAuth) {
         return Json.parseToJsonElement(res).jsonObject["id"]!!.jsonPrimitive.content
     }
 
+    fun delete(id: String) { send(HttpRequest.newBuilder(URI("https://www.googleapis.com/drive/v3/files/$id")).DELETE()) }
+
     /** ينشئ الملف لو مش موجود، وإلا يحدّثه. */
     fun upsert(name: String, json: String) {
         val cached = ids[name]

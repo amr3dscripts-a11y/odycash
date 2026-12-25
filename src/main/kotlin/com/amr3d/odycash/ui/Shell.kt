@@ -53,7 +53,9 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "summary", "exceptions", "reports" -> "reports"
                     "price-raise", "offers" -> "price"
                     "receive", "purchases", "suppliers", "supplier-return", "supply-orders" -> "receive"
-                    "stocktake", "dead", "transfer", "mobile-items" -> "stock"
+                    "stocktake", "dead", "transfer", "mobile-items", "waste", "production" -> "stock"
+                    "returns" -> "refund"
+                    "cheques" -> "receive"
                     "permissions", "settings", "backup" -> "admin"
                     else -> null
                 }
@@ -74,6 +76,20 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "summary" -> com.amr3d.odycash.ui.screens.SummaryScreen(model)
                     "exceptions" -> com.amr3d.odycash.ui.screens.ExceptionsScreen(model)
                     "permissions" -> com.amr3d.odycash.ui.screens.PermissionsScreen(model)
+                    "reports" -> com.amr3d.odycash.ui.screens.ReportsScreen(model)
+                    "backup" -> com.amr3d.odycash.ui.screens.BackupScreen(model)
+                    "offers" -> com.amr3d.odycash.ui.screens.OffersScreen(model)
+                    "price-raise" -> com.amr3d.odycash.ui.screens.PriceRaiseScreen(model)
+                    "stocktake" -> com.amr3d.odycash.ui.screens.StocktakeScreen(model)
+                    "dead" -> com.amr3d.odycash.ui.screens.DeadScreen(model)
+                    "waste" -> com.amr3d.odycash.ui.screens.WasteScreen(model)
+                    "production" -> com.amr3d.odycash.ui.screens.ProductionScreen(model)
+                    "supplier-return" -> com.amr3d.odycash.ui.screens.SupplierReturnScreen(model)
+                    "purchases" -> com.amr3d.odycash.ui.screens.PurchasesScreen(model)
+                    "supply-orders" -> com.amr3d.odycash.ui.screens.SupplyOrdersScreen(model)
+                    "cheques" -> com.amr3d.odycash.ui.screens.ChequesScreen(model)
+                    "returns" -> com.amr3d.odycash.ui.screens.ReturnsScreen(model)
+                    "delivery" -> com.amr3d.odycash.ui.screens.DeliveryScreen(model)
                     else -> Placeholder(current)
                 } else Placeholder(current)
             }
@@ -109,7 +125,7 @@ private fun RailItem(g: NavGroup, on: Boolean, narrow: Boolean, onPick: (String)
 private fun TopBar(activity: BusinessType, model: AppModel, dark: Boolean, narrow: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
-            Text("محل التجربة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(model.data.shopName.ifBlank { "محل التجربة" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text(activity.nameAr, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (!narrow) {

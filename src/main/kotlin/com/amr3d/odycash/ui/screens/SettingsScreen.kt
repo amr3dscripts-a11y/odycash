@@ -2,6 +2,8 @@ package com.amr3d.odycash.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -26,7 +28,7 @@ fun SettingsScreen(model: AppModel) {
         }
     }
     val scope = rememberCoroutineScope()
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("الإعدادات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -36,6 +38,7 @@ fun SettingsScreen(model: AppModel) {
                 row("السماح بالبيع قبل دخول الرصيد", "مقفول: الفاتورة بتقف عند المتاح. مفتوح: تبيع حتى لو الرصيد ٠، والعجز بيظهر في المخزون وبيتسجّل.", d.allowSellBelowStock) { v -> model.update { it.copy(allowSellBelowStock = v) } }
             }
         }
+        ShopAndPrinterCards(model)
         Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("ربط جوجل درايف (الموبايل)", fontWeight = FontWeight.Bold)
