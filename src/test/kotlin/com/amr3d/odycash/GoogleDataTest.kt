@@ -39,4 +39,29 @@ class GoogleDataTest {
         assertEquals("عصير", out["name"]!!.jsonPrimitive.content); assertEquals("10", out["qty"]!!.jsonPrimitive.content)
         assertNull(MobileImport.parse(MobileImport.withStatus(src, "added", "t")))
     }
+
+    @Test fun fullSummaryCarriesEverythingThePhoneShows() {
+        val milk = StockItem(id = "a", name = "لبن", barcode = "111", price = 1000, cost = 600, qtyMilli = 10_000, layers = listOf(com.amr3d.odycash.model.CostLayer(0, 10_000, 6000)))
+        val m = AppModel(com.amr3d.odycash.data.Store(java.nio.file.Files.createTempDirectory("ody-f").toFile()),
+            com.amr3d.odycash.data.Loaded(com.amr3d.odycash.data.AppData(items = listOf(milk), customers = listOf(com.amr3d.odycash.model.Customer("c1", "منى")),
+                suppliers = listOf(com.amr3d.odycash.model.Supplier("s1", "مورد", owed = 5000))), false))
+        m.openShift(10_000)
+        val t = com.amr3d.odycash.core.PricingEngine().price(listOf(com.amr3d.odycash.core.Line(com.amr3d.odycash.core.Item("a", "لبن", 1000), 3000)))
+        m.completeSale(t, listOf(com.amr3d.odycash.core.Tender(com.amr3d.odycash.core.Method.CASH, 1000)), com.amr3d.odycash.core.ChangeTo.CASH, "c1")
+        m.addExpense("إيجار", 500, "شهر", true)
+        val o = Json.parseToJsonElement(SummaryBuilder.full(m.data, System.currentTimeMillis())).jsonObject
+        val today = o["today"]!!.jsonObject
+        assertEquals(30.0, today["sales"]!!.jsonPrimitive.content.toDouble()); assertEquals(10.0, today["cash"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(20.0, today["credit"]!!.jsonPrimitive.content.toDouble()); assertEquals("1", today["invoices"]!!.jsonPrimitive.content)
+        val inv = o["invoices"]!!.jsonArray.single().jsonObject
+        assertEquals("credit", inv["payment"]!!.jsonPrimitive.content); assertEquals("منى", inv["customer"]!!.jsonPrimitive.content); assertEquals(20.0, inv["remaining"]!!.jsonPrimitive.content.toDouble())
+        assertEquals("لبن", inv["lines"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content)
+        val sh = o["shifts"]!!.jsonArray.single().jsonObject
+        assertEquals("null", sh["end"].toString()); assertEquals(105.0, sh["cashExpected"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(5.0, o["expenses"]!!.jsonArray.single().jsonObject["amount"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(20.0, o["customers"]!!.jsonArray.single().jsonObject["debt"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(50.0, o["suppliers"]!!.jsonArray.single().jsonObject["owed"]!!.jsonPrimitive.content.toDouble())
+        assertEquals(1, o["stock"]!!.jsonArray.size); assertNotNull(OffsetDateTime.parse(o["generatedAt"]!!.jsonPrimitive.content))
+        assertEquals(1, o["daily"]!!.jsonArray.size)
+    }
 }

@@ -98,9 +98,8 @@ object GoogleSync {
         try {
             val known = model.data.inbox.map { it.id }.toSet() + model.data.importedIds
             val marks = synchronized(pending) { LinkedHashMap(pending) }
-            val items = model.data.items
-            val wh = model.data.features.warehouse
-            val res = withContext(Dispatchers.IO) { io(a, known, marks, items, wh) }
+            val snapshot = model.data
+            val res = withContext(Dispatchers.IO) { io(a, known, marks, snapshot) }
             val n = model.addToInbox(res.requests)
             synchronized(pending) { res.done.forEach { pending.remove(it) } }
             lastSyncMs = System.currentTimeMillis()
@@ -113,7 +112,7 @@ object GoogleSync {
         } finally { busy = false }
     }
 
-    private fun io(a: DriveApi, known: Set<String>, marks: Map<String, String>, items: List<com.amr3d.odycash.model.StockItem>, warehouse: Boolean): Result {
+    private fun io(a: DriveApi, known: Set<String>, marks: Map<String, String>, data: com.amr3d.odycash.data.AppData): Result {
         val nowIso = OffsetDateTime.now(zone).toString()
         val files = a.list("name contains '$NEWITEM' and trashed=false", 200)
         val reqs = files.mapNotNull { f ->
@@ -125,7 +124,7 @@ object GoogleSync {
             val f = files.firstOrNull { it.name == "$NEWITEM$id.json" }
             if (f == null) done += id else runCatching { a.update(f.id, MobileImport.withStatus(a.read(f.id), st, nowIso)) }.onSuccess { done += id }
         }
-        val sum = SummaryBuilder.summary(items, nowIso, java.time.LocalDate.now(zone).toString(), warehouse = warehouse)
+        val sum = SummaryBuilder.full(data, System.currentTimeMillis(), zone)
         val h = sum.replace(Regex("\"generatedAt\":\"[^\"]*\""), "").hashCode()
         val now = System.currentTimeMillis()
         if (h != lastSummaryHash || now - lastSummaryAt > 10 * 60_000L) {
