@@ -58,6 +58,35 @@ class CUnitsTest {
     }
 
     @Test
+    fun emptyBlockMeansPieceOnlyNotAnOldVersion() {
+        // الكمبيوتر بعت الكتلة بس مفعّلش غير قطعة: منعرضش «حدّث كاشيرك»، بنسجّل قطعة بس
+        val s = assertNotNull(CasherkParser.parse("""{"schemaVersion":1,"generatedAt":"2026-12-27T02:00:00+02:00","caps":["units.v1"],
+          "units":{"enabled":[],"warehouse":false,"scale":{"piece":1,"kg":1000}},"stock":[]}"""))
+        assertTrue(s.unitsKnown)
+        assertFalse(s.unitsReady)
+        assertEquals(listOf("piece"), s.registerUnits)
+    }
+
+    @Test
+    fun missingBlockIsAnOldVersion() {
+        // نسخة ويندوز قديمة: مفيش كتلة ولا cap → الموبايل يقول «حدّث كاشيرك»
+        val s = assertNotNull(CasherkParser.parse("""{"schemaVersion":1,"generatedAt":"2026-12-27T02:00:00+02:00","caps":["warehouse"],"stock":[]}"""))
+        assertFalse(s.unitsKnown)
+        assertFalse(s.unitsReady)
+        assertEquals(listOf("piece"), s.registerUnits)
+    }
+
+    @Test
+    fun kiloEnabledFromTheComputerShowsUpOnThePhone() {
+        val s = assertNotNull(CasherkParser.parse("""{"schemaVersion":1,"generatedAt":"2026-12-27T02:00:00+02:00","caps":["units.v1"],
+          "units":{"enabled":["piece","kg"],"warehouse":false,"scale":{"piece":1,"kg":1000,"l":1000,"m":100}},"stock":[]}"""))
+        assertTrue(s.unitsKnown)
+        assertTrue(s.unitsReady)
+        assertEquals(listOf("piece", "kg"), s.registerUnits)
+        assertEquals(2500L, Units.toBase(2.5, s.units!!.scaleOf("kg")))   // ٢.٥ كجم → ٢٥٠٠ جم
+    }
+
+    @Test
     fun warehouseComesFromBlockEvenWithoutCap() {
         val s = assertNotNull(CasherkParser.parse("""{"schemaVersion":1,"generatedAt":"2026-12-26T02:00:00+02:00","caps":["units.v1"],
           "units":{"enabled":["piece"],"warehouse":true},"stock":[]}"""))

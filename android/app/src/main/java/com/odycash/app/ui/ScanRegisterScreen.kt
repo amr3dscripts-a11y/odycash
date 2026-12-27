@@ -66,6 +66,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     val summary = state.casherk
     val units = summary?.units
     val unitsReady = summary?.unitsReady == true
+    val unitsKnown = summary?.unitsKnown == true
     val unitChoices = summary?.registerUnits ?: listOf(CUnits.PIECE)
     val warehouseAvailable = summary?.warehouseAvailable == true
 
@@ -223,8 +224,8 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                             BigTextButton("المخزن", onClick = { place = "warehouse" }, filled = place == "warehouse", modifier = Modifier.weight(1f))
                         }
                     }
-                    if (!unitsReady) {
-                        // كاشيرك قديم: مش بنخمّن وحدات المحل، بنسجّل بالقطعة ونقول للمستخدم يحدّث
+                    if (!unitsKnown) {
+                        // الكمبيوتر مش بيبعت كتلة الوحدات (نسخة قديمة): منخمّنش، ونسجّل بالقطعة ونقول للمستخدم يحدّث
                         CCard {
                             Text("حدّث كاشيرك", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
                             Text(
@@ -245,6 +246,11 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                                 )
                             }
                         }
+                    } else {
+                        Text(
+                            "المحل مفعّل «قطعة» بس. الوحدات بتتظبط من الكمبيوتر (إعدادات النشاط)، والموبايل بيعرض اللي مفعّل هناك.",
+                            fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                     if (!measured) {
                         BigTextButton(if (packed) "له علبة / كرتونة ✓" else "له علبة / كرتونة؟", onClick = { packed = !packed; if (!packed) inBoxes = false }, filled = packed, modifier = Modifier.fillMaxWidth())

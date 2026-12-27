@@ -210,8 +210,14 @@ data class CasherkSummary(
     val supportsScale: Boolean get() = "scale.v1" in caps
     /** كاشيرك بيبعت الوحدات المفعّلة فعلًا (cap units.v1 + كتلة فيها وحدات معروفة). */
     val unitsReady: Boolean get() = "units.v1" in caps && units != null && units.usable.isNotEmpty()
-    /** الوحدات اللي تتاخد في تسجيل صنف جديد: المفعّلة لو الـcap موجود، وإلا القطعة بس (من غير تخمين). */
-    val registerUnits: List<String> get() = if (unitsReady) units!!.usable else listOf(CUnits.PIECE)
+    /**
+     * الكمبيوتر بعت كتلة الوحدات، حتى لو فاضية: يعني نسخة جديدة واختيار المحل الحقيقي.
+     * false = نسخة قديمة مش بتبعت الكتلة أصلًا، وساعتها الموبايل بيقول «حدّث كاشيرك».
+     */
+    val unitsKnown: Boolean get() = "units.v1" in caps && units != null
+    /** الوحدات اللي تتاخد في تسجيل صنف جديد: المفعّلة لو الكتلة موجودة، وإلا القطعة بس (من غير تخمين). */
+    val registerUnits: List<String>
+        get() = if (unitsKnown) units!!.usable.ifEmpty { listOf(CUnits.PIECE) } else listOf(CUnits.PIECE)
     /** المحل عنده مخزن: cap warehouse أو units.warehouse. */
     val warehouseAvailable: Boolean get() = "warehouse" in caps || units?.warehouse == true
     val lowStock: List<CItem> get() = stock.filter { it.lowStock }
