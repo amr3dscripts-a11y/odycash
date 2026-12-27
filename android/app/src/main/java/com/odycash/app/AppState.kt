@@ -47,11 +47,12 @@ class AppState(context: Context) {
     private val casherkClientId: String = BuildConfig.CASHERK_CLIENT_ID.trim()
         .ifBlank { appContext.getString(R.string.drive_client_id).trim() }
     /**
-     * مفيش سر عميل خالص: Auth بيعمل PKCE (code_verifier + S256 challenge)،
-     * وجوجل بتقبل تبديل الكود من غير client_secret للتطبيقات المثبّتة.
-     * أي سر هنا بيتبعت في الطلب من غير داعي.
+     * سر العميل: عميل جوجل بتاع كاشيرك من نوع Desktop، وجوجل بتطلب السر إجباريًا في تبديل الكود
+     * (من غيره: client_secret is missing). ده نموذج جوجل نفسه للتطبيقات المثبّتة: السر جوه البرنامج
+     * ومش سري فعلًا، وكاشيرك على ويندوز بيشحنه جوه الـexe بنفس الطريقة.
      */
-    private val casherkSecret: String = ""
+    private val casherkSecret: String = BuildConfig.CASHERK_CLIENT_SECRET.trim()
+        .ifBlank { appContext.getString(R.string.drive_client_secret).trim() }
 
     /** ربط تاني منفصل لكاشيرك: معرّف عميل كاشيرك وصلاحية appdata، وتخزين توكن لوحده. null لو مش متظبط في البيلد. */
     val casherkAuth: Auth? = if (casherkClientId.isBlank()) null else Auth(
