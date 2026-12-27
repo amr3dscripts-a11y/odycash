@@ -69,6 +69,20 @@ class MobileImportTest {
         assertEquals("قطعة", b.unit); assertEquals(12, b.boxQty); assertEquals(12_000, b.boxPrice)
         assertEquals(1000, b.price); assertEquals(800, b.cost); assertEquals(24_000, b.qtyMilli); assertEquals(19_200, b.layers.single().costTotal)
     }
+    @Test fun kiloFromTheNewPhoneArrivesInBigUnits() {
+        // التطبيق الجديد بيبعت الكمية بالوحدة الأساسية (٢٥٠٠ جرام) + unitWord + scale
+        val r = MobileImport.parse("""{"id":"k-444444","name":"سكر","status":"submitted","qty":2500,"unitWord":"كيلو","unit":"كيلو","scale":1000,"sellPrice":30,"buyPrice":25}""")!!
+        assertEquals("2.5", r.qty); assertEquals("كيلو", r.unit)
+        val i = MobileImport.toItem(r, 1L)
+        assertEquals("كيلو", i.unit); assertEquals(2500, i.qtyMilli); assertEquals(3000, i.price); assertEquals(2500, i.cost)
+        // متر: ٣٥ سم = ٠.٣٥ متر
+        val m = MobileImport.parse("""{"id":"m-555555","name":"سلك","status":"submitted","qty":35,"unitWord":"متر","scale":100}""")!!
+        assertEquals("0.35", m.qty); assertEquals(350, MobileImport.toItem(m, 1L).qtyMilli)
+        // والطلب القديم اللي مفيهوش scale بيتقرا زي ما هو
+        val old = MobileImport.parse("""{"id":"o-666666","name":"جبنة","status":"submitted","qty":2.5,"unit":"كيلو"}""")!!
+        assertEquals("2.5", old.qty); assertEquals(2500, MobileImport.toItem(old, 1L).qtyMilli)
+    }
+
     @Test fun duplicateScaleCodeIsDroppedOnApprove() {
         val m = model(StockItem(id = "old", name = "زبدة", unit = "كيلو", plu = "12345", qtyMilli = 1000))
         val r = MobileImport.parse("""{"id":"k-333333","name":"جبنة","status":"submitted","unit":"كيلو","qty":1,"sellPrice":10,"plu":"12345"}""")!!

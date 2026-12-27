@@ -15,13 +15,29 @@ import java.io.File
 
 /** استلام الأصناف اللي اتسجلت من الموبايل (ملفات casherk-newitem-*.json). */
 object MobileImport {
+    /**
+     * الكمية من الموبايل: التطبيق الجديد بيبعت الكمية بالوحدة الأساسية (جرام/مللي/سم) ومعاها `scale`،
+     * وده اللي كاشيرك بيقراه. هنا بنحوّلها للوحدة الكبيرة (٢.٥ كيلو) عشان البرنامج بيخزّنها كده،
+     * والطلب القديم اللي مفيهوش `scale` بيفضل زي ما هو.
+     */
+    fun qtyInBigUnits(qty: String, scale: Int, unitWord: String): String {
+        if (scale < 2 || unitWord.isBlank() || unitWord.trim() == "قطعة") return qty
+        val base = qty.trim().toDoubleOrNull() ?: return qty
+        val big = base / scale
+        return if (big == Math.floor(big) && !big.isInfinite()) big.toLong().toString()
+        else java.math.BigDecimal.valueOf(big).stripTrailingZeros().toPlainString()
+    }
+
     /** يقرا ملف واحد. بيرجّع null لو الملف باظ أو من غير اسم/رقم، أو لو الصنف اتعالج قبل كده (حالته مش submitted). */
     fun parse(text: String, now: Long = System.currentTimeMillis()): MobileRequest? = runCatching {
         val o = Json.parseToJsonElement(text).jsonObject
         fun s(k: String): String = o[k]?.jsonPrimitive?.contentOrNull ?: ""
         val st = s("status")
         if (s("id").isBlank() || s("name").isBlank() || (st.isNotBlank() && st != "submitted")) return@runCatching null
-        MobileRequest(s("id"), s("name").trim(), s("barcode").trim(), s("qty"), s("sellPrice"), s("buyPrice"), now, s("place"), s("unit"), s("boxQty"), s("boxSellPrice"), s("boxBuyPrice"), s("plu"))
+        // الوحدة: unitWord (كاشيرك 1.1.135) وإلا unit (النسخة اللي كانت بتكتبه قبل كده)
+        val unitWord = s("unitWord").ifBlank { s("unit") }.trim()
+        val scale = s("scale").trim().toDoubleOrNull()?.toInt() ?: 0
+        MobileRequest(s("id"), s("name").trim(), s("barcode").trim(), qtyInBigUnits(s("qty"), scale, unitWord), s("sellPrice"), s("buyPrice"), now, s("place"), unitWord, s("boxQty"), s("boxSellPrice"), s("boxBuyPrice"), s("plu"))
     }.getOrNull()
 
     /** يغيّر حالة ملف الطلب (added / discarded) ويزوّد رقم النسخة، عشان الموبايل يعرف اللي حصل. */
