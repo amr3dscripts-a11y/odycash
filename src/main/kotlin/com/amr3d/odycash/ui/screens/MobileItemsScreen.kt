@@ -60,9 +60,15 @@ fun MobileItemsScreen(model: AppModel) {
             } else LazyColumn(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(inbox, key = { it.id }) { r ->
                     val dup = r.barcode.isNotBlank() && r.barcode in known
+                    val wh = model.data.features.warehouse
+                    val toWarehouse = wh && r.place == "warehouse"
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Column(Modifier.weight(1f)) {
-                            Text(r.name, fontWeight = FontWeight.Bold)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(r.name, fontWeight = FontWeight.Bold)
+                                Text(if (toWarehouse) "إضافة للمخزن" else "إضافة للمحل", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall,
+                                    color = if (toWarehouse) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary)
+                            }
                             Text(buildString {
                                 if (r.barcode.isNotBlank()) append(r.barcode).append(" · ")
                                 append("الكمية ").append(r.qty.ifBlank { "-" })
@@ -73,6 +79,10 @@ fun MobileItemsScreen(model: AppModel) {
                                 if (r.place == "warehouse" && model.data.features.warehouse) append(" · للمخزن")
                             }, style = MaterialTheme.typography.bodySmall)
                             if (dup) Text("موجود بالفعل في الأصناف: هيتخطى", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (wh) {
+                            FilterChip(!toWarehouse, { model.editRequest(r.copy(place = "shop")) }, { Text("محل") })
+                            FilterChip(toWarehouse, { model.editRequest(r.copy(place = "warehouse")) }, { Text("مخزن") })
                         }
                         TextButton({ editing = r }) { Text("تعديل") }
                         TextButton({ model.rejectRequests(setOf(r.id)); after(setOf(r.id), "discarded") }) { Text("رفض") }
