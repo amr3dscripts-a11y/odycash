@@ -1,6 +1,7 @@
 package com.amr3d.odycash.core
 
 import com.amr3d.odycash.data.AppData
+import com.amr3d.odycash.model.Activities
 import com.amr3d.odycash.model.Invoice
 import com.amr3d.odycash.model.StockItem
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -104,7 +105,11 @@ object SummaryBuilder {
             put("customers", buildJsonArray {
                 d.customers.forEach { c -> add(buildJsonObject { put("id", c.id); put("name", c.name); put("phone", c.phone); put("barcode", c.barcode); put("balance", egp(c.balance)); put("credit", egp((-c.balance).coerceAtLeast(0))); put("debt", egp(c.balance.coerceAtLeast(0))) }) }
             })
-            put("caps", buildJsonArray { if (d.features.warehouse) add(kotlinx.serialization.json.JsonPrimitive("warehouse")) })
+            put("units", unitsBlock(d))
+            put("caps", buildJsonArray {
+                add(kotlinx.serialization.json.JsonPrimitive("units.v1"))   // كتلة units تحت: الوحدات المفعّلة للمحل + المخزن + المقاييس
+                if (d.features.warehouse) add(kotlinx.serialization.json.JsonPrimitive("warehouse"))
+            })
         }.toString()
     }
 
@@ -135,6 +140,34 @@ object SummaryBuilder {
         put("offerName", ""); put("delivery", dl != null); put("deliveryFee", egp(dl?.fee ?: 0L)); put("deliveryName", dl?.customer ?: ""); put("deliveryPhone", dl?.phone ?: "")
         put("commission", 0.0); put("paid", egp(i.parts.filter { it.method == "CASH" }.sumOf { it.amount }))
         put("parts", buildJsonArray { i.parts.forEach { p -> add(buildJsonObject { put("method", payKey[p.method] ?: p.method.lowercase()); put("amount", egp(p.amount)); put("commission", 0.0) }) } })
+    }
+
+    /**
+     * الوحدات اللي المحل شغال بيها فعلًا، اللي الموبايل بيعرضها (cap units.v1).
+     * المصدر: وحدات النشاط (BusinessType.units) + أي وحدة مستخدمة في الأصناف الموجودة.
+     * المفاتيح اللي الموبايل فاهمها: piece | kg | l | m، والمقياس: قطعة 1، كيلو/لتر 1000، متر 100.
+     * لو مفيش أي وحدة معروفة، بننشر كتلة فاضية صريحة (enabled: []) — مش بنسيب الكتلة غايبة،
+     * عشان الموبايل يفرّق بين «المحل مفعّل قطعة بس» و«النسخة قديمة ومش بتبعت وحدات».
+     */
+    fun unitsBlock(d: AppData): JsonObject = buildJsonObject {
+        val keys = LinkedHashSet<String>()
+        (runCatching { Activities.byId(d.activityId).units }.getOrNull() ?: emptyList()).forEach { keys += unitKey(it) }
+        d.items.forEach { keys += unitKey(it.unit) }
+        keys.remove("")
+        put("enabled", buildJsonArray { keys.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+        put("warehouse", d.features.warehouse)
+        put("scale", buildJsonObject {
+            put("piece", 1); put("kg", 1000); put("l", 1000); put("m", 100)
+        })
+    }
+
+    /** كلمة الوحدة عندنا → مفتاح الموبايل. أي كلمة مش معروفة (علبة/جلسة/جرام) مالهاش مفتاح. */
+    fun unitKey(word: String): String = when (word.trim()) {
+        "قطعة" -> "piece"
+        "كيلو" -> "kg"
+        "لتر" -> "l"
+        "متر" -> "m"
+        else -> ""
     }
 
     /** نبضة: "الكمبيوتر شغال". الموبايل بيعتبرها حديثة لو أقل من ٥ دقايق. */

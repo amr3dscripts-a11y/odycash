@@ -1,0 +1,74 @@
+name: Build Windows app (Odycash desktop)
+
+# بناء نسخة ويندوز (exe) من نفس الفرع. مش بينشر أي حاجة: الـrelease يطلع draft
+# والـexe بيترفع كـartifact، والتوزيع يدوي.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ wip/android-merge ]
+    paths: [ 'src/**', 'build.gradle.kts', 'settings.gradle.kts', 'gradle.properties', '.github/workflows/build-windows.yml' ]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.10.2'
+
+      # مفاتيح جوجل بتدخل وقت البناء. من غيرها النسخة تطلع بلا ربط (البرنامج بيقول «الربط مش متظبط»).
+      - name: Google client secrets
+        shell: pwsh
+        env:
+          GID: ${{ secrets.CASHERK_CLIENT_ID }}
+          GSEC: ${{ secrets.CASHERK_CLIENT_SECRET }}
+        run: |
+          if ($env:GID -and $env:GSEC) {
+            New-Item -ItemType Directory -Force -Path src/main/resources | Out-Null
+            "clientId=$($env:GID)`nclientSecret=$($env:GSEC)" | Set-Content -Path src/main/resources/google-client.properties -Encoding UTF8
+            Write-Host "Google client added"
+          } else {
+            Write-Host "::warning::CASHERK_CLIENT_ID / CASHERK_CLIENT_SECRET مش متظبطين في secrets — النسخة هتطلع من غير ربط جوجل"
+          }
+
+      - name: Tests
+        run: ./gradlew test --no-daemon
+
+      - name: Build exe
+        run: ./gradlew packageExe --no-daemon
+
+      - name: Collect exe
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Path build/compose/binaries/main/exe -Filter *.exe -Recurse | Select-Object -First 1
+          if (-not $exe) { throw "مفيش exe اتطلع في build/compose/binaries/main/exe" }
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          Copy-Item $exe.FullName "out/$($exe.Name)"
+          Get-FileHash "out/$($exe.Name)" -Algorithm SHA256 | Format-List
+          Write-Host "artifact: out/$($exe.Name)"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: odycash-windows-exe
+          path: out/*.exe
+          retention-days: 14
+
+      # draft بس — مفيش publish. التوزيع يدوي بقرار صاحب المحل.
+      - name: Draft release (no publish)
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exe = Get-ChildItem out -Filter *.exe | Select-Object -First 1
+          $tag = "build-$($env:GITHUB_SHA.Substring(0,7))"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create $tag --draft --title $tag --notes "بناء تلقائي من $($env:GITHUB_SHA)" }
+          gh release upload $tag $exe.FullName --clobber

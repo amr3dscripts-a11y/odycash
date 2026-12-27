@@ -47,7 +47,8 @@ fun SettingsScreen(model: AppModel) {
                     Text("الربط مش متفعّل في النسخة دي (اتبنت من غير مفاتيح جوجل).", color = MaterialTheme.colorScheme.error)
                 } else if (GoogleSync.linked) {
                     Text("مربوط ✓", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    if (GoogleSync.status.isNotBlank()) Text(GoogleSync.status, fontSize = 14.sp)
+                    Text(if (GoogleSync.busy) "بيزامن…" else GoogleSync.lastSyncLabel(), fontSize = 14.sp)
+                    if (GoogleSync.lastError.isNotBlank()) Text("آخر مزامنة فشلت: ${GoogleSync.lastError}", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button({ scope.launch { GoogleSync.syncNow(model) } }, enabled = !GoogleSync.busy) { Text("مزامنة الآن") }
                         OutlinedButton({ GoogleSync.unlink() }) { Text("فك الربط") }

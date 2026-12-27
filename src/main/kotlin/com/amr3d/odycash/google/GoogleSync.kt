@@ -24,6 +24,15 @@ object GoogleSync {
     var busy by mutableStateOf(false); private set
     var status by mutableStateOf(""); private set
     var lastSyncMs by mutableStateOf(0L); private set
+    /** عدد الأصناف اللي وصلت في آخر مزامنة (صفر = مفيش جديد). */
+    var lastCount by mutableStateOf(0); private set
+    /** آخر خطأ مزامنة. فاضي = آخر محاولة نجحت. */
+    var lastError by mutableStateOf(""); private set
+
+    /** «آخر استلام ١٤:٠٥ · ٣ أصناف» أو «لسه محصلش استلام» — بيتعرض في الشريط العلوي وشاشة الموبايل. */
+    fun lastSyncLabel(): String =
+        if (lastSyncMs == 0L) "لسه محصلش استلام"
+        else syncStatusText(lastCount, lastSyncMs)
 
     private var auth: GoogleAuth? = null
     private var api: DriveApi? = null
@@ -103,11 +112,14 @@ object GoogleSync {
             val n = model.addToInbox(res.requests)
             synchronized(pending) { res.done.forEach { pending.remove(it) } }
             lastSyncMs = System.currentTimeMillis()
+            lastCount = n
+            lastError = ""
             val day = java.time.LocalDate.now(zone).toString()
             if (model.data.lastBackupDay != day) backupNow(model)
-            status = if (n > 0) "استلمت $n صنف جديد من الموبايل" else "اتزامن"
+            status = syncStatusText(n, lastSyncMs)
         } catch (t: Throwable) {
-            status = "فشلت المزامنة: ${t.message ?: t.javaClass.simpleName}"
+            lastError = t.message ?: t.javaClass.simpleName
+            status = "فشلت المزامنة: $lastError"
             linked = runCatching { auth?.linked() }.getOrNull() ?: false
         } finally { busy = false }
     }
@@ -133,4 +145,14 @@ object GoogleSync {
         a.upsert(HEARTBEAT, SummaryBuilder.heartbeat(nowIso, "odycash-0.1.0"))
         return Result(reqs, done)
     }
+}
+
+/**
+ * نص الحالة بعد أي مزامنة: عدد الأصناف اللي وصلت + وقت المحاولة (٢٤ ساعة، بتوقيت القاهرة).
+ * صفر أصناف معناها «مفيش جديد» — المستخدم لازم يشوف إن المحاولة حصلت فعلًا.
+ */
+internal fun syncStatusText(count: Int, atMs: Long, zone: ZoneId = ZoneId.of("Africa/Cairo")): String {
+    val hm = java.time.OffsetDateTime.ofInstant(java.time.Instant.ofEpochMilli(atMs), zone)
+        .format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+    return if (count > 0) "استلمت $count صنف · آخر استلام $hm" else "مفيش جديد · آخر استلام $hm"
 }

@@ -21,7 +21,7 @@ import javax.swing.JFileChooser
 
 /** أصناف اتسجلت من الموبايل: المدير يراجعها قبل ما تدخل المخزون. */
 @Composable
-fun MobileItemsScreen(model: AppModel) {
+fun MobileItemsScreen(model: AppModel, onOpenSettings: () -> Unit = {}) {
     var msg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<MobileRequest?>(null) }
@@ -32,15 +32,6 @@ fun MobileItemsScreen(model: AppModel) {
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("أصناف من الموبايل", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-            if (GoogleSync.linked) OutlinedButton({ scope.launch { GoogleSync.syncNow(model) } }, enabled = !GoogleSync.busy) { Text("استلام من الدرايف") }
-            OutlinedButton({
-                val ch = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "اختار الفولدر اللي فيه ملفات الأصناف" }
-                if (ch.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
-                    val found = MobileImport.readFolder(File(ch.selectedFile.path))
-                    val n = model.addToInbox(found)
-                    msg = if (found.isEmpty()) "مفيش ملفات أصناف في الفولدر ده" else if (n == 0) "مفيش أصناف جديدة (اللي في الفولدر اتراجع أو موجود تحت)" else "اتضاف $n صنف للمراجعة"
-                }
-            }) { Text("استيراد من فولدر") }
             Button(
                 onClick = {
                     val ids = inbox.filter { it.barcode.isBlank() || it.barcode !in known }.map { it.id }.toSet()
@@ -51,7 +42,42 @@ fun MobileItemsScreen(model: AppModel) {
                 enabled = inbox.any { it.barcode.isBlank() || it.barcode !in known },
             ) { Text("اعتماد الكل") }
         }
-        if (GoogleSync.linked && GoogleSync.status.isNotBlank()) Text(GoogleSync.status, style = MaterialTheme.typography.bodySmall)
+        // حالة الاستلام من الموبايل: مربوط ولا لأ، آخر استلام امتى، وكام صنف وصل، وسبب الفشل لو فيه.
+        Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("الاستلام من الموبايل", fontWeight = FontWeight.Bold)
+                if (!GoogleSync.configured) {
+                    Text(
+                        "الربط مش متفعّل في النسخة دي (اتبنت من غير مفاتيح جوجل)، فالأصناف مش هتوصل من الدرايف. " +
+                            "نزّل ملفات الموبايل على الجهاز واستخدم «استيراد من فولدر».",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                } else if (GoogleSync.linked) {
+                    Text(if (GoogleSync.busy) "بيزامن…" else GoogleSync.lastSyncLabel(), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    if (GoogleSync.lastError.isNotBlank()) {
+                        Text("آخر مزامنة فشلت: ${GoogleSync.lastError}", color = MaterialTheme.colorScheme.error)
+                    }
+                } else {
+                    Text("الموبايل مش مربوط", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                    Text("اربط حساب جوجل مرة واحدة عشان أصناف الموبايل توصل لوحدها كل دقيقة.")
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (GoogleSync.configured && GoogleSync.linked) {
+                        Button({ scope.launch { GoogleSync.syncNow(model) } }, enabled = !GoogleSync.busy) { Text("استلام من الموبايل") }
+                    } else if (GoogleSync.configured) {
+                        Button(onClick = onOpenSettings) { Text("ربط الموبايل") }
+                    }
+                    OutlinedButton({
+                        val ch = JFileChooser().apply { fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; dialogTitle = "اختار الفولدر اللي فيه ملفات الأصناف" }
+                        if (ch.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                            val found = MobileImport.readFolder(File(ch.selectedFile.path))
+                            val n = model.addToInbox(found)
+                            msg = if (found.isEmpty()) "مفيش ملفات أصناف في الفولدر ده" else if (n == 0) "مفيش أصناف جديدة (اللي في الفولدر اتراجع أو موجود تحت)" else "اتضاف $n صنف للمراجعة"
+                        }
+                    }) { Text("استيراد من فولدر") }
+                }
+            }
+        }
         msg?.let { Text(it, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold) }
         model.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {

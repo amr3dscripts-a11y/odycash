@@ -18,10 +18,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amr3d.odycash.AppModel
+import com.amr3d.odycash.google.GoogleSync
 import com.amr3d.odycash.model.*
 import com.amr3d.odycash.ui.screens.Placeholder
 import com.amr3d.odycash.ui.screens.SaleSuper
 import com.amr3d.odycash.ui.screens.StockScreen
+import kotlinx.coroutines.launch
 
 private fun iconFor(id: String): ImageVector = when (id) {
     "summary" -> Icons.Outlined.Dashboard; "sale" -> Icons.Outlined.ReceiptLong; "stock" -> Icons.Outlined.Inventory2
@@ -43,7 +45,7 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
     Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Rail(groupId, dark, narrow) { g -> groupId = g; screenId = screens.first { it.group == g }.id }
         Column(Modifier.weight(1f)) {
-            TopBar(activity, model, dark, narrow, onToggleTheme, onChangeActivity)
+            TopBar(activity, model, dark, narrow, onToggleTheme, onChangeActivity) { groupId = "settings"; screenId = "settings" }
             model.error?.let { Text(it, Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error) }
             if (groupScreens.size > 1) Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 groupScreens.forEach { s -> FilterChip(selected = s.id == current.id, onClick = { screenId = s.id }, label = { Text(s.title) }) }
@@ -66,7 +68,7 @@ fun Shell(activity: BusinessType, model: AppModel, dark: Boolean, onToggleTheme:
                     "receive" -> com.amr3d.odycash.ui.screens.ReceiveScreen(activity, model)
                     "suppliers" -> com.amr3d.odycash.ui.screens.SuppliersScreen(model)
                     "transfer" -> com.amr3d.odycash.ui.screens.TransferScreen(model)
-                    "mobile-items" -> com.amr3d.odycash.ui.screens.MobileItemsScreen(model)
+                    "mobile-items" -> com.amr3d.odycash.ui.screens.MobileItemsScreen(model) { groupId = "settings"; screenId = "settings" }
                     "shifts" -> com.amr3d.odycash.ui.screens.ShiftsScreen(model)
                     "expenses" -> com.amr3d.odycash.ui.screens.ExpensesScreen(model)
                     "invoices" -> com.amr3d.odycash.ui.screens.InvoicesScreen(model)
@@ -120,7 +122,7 @@ private fun RailItem(g: NavGroup, on: Boolean, narrow: Boolean, onPick: (String)
 }
 
 @Composable
-private fun TopBar(activity: BusinessType, model: AppModel, dark: Boolean, narrow: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit) {
+private fun TopBar(activity: BusinessType, model: AppModel, dark: Boolean, narrow: Boolean, onToggleTheme: () -> Unit, onChangeActivity: () -> Unit, onOpenMobile: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.weight(1f)) {
             Text(model.data.shopName.ifBlank { "محل التجربة" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
@@ -131,9 +133,31 @@ private fun TopBar(activity: BusinessType, model: AppModel, dark: Boolean, narro
             Pill(if (sh != null) "وردية مفتوحة · ${sh.employee}" else "مفيش وردية")
             Pill(model.me.name + when (model.me.role) { "owner" -> " (مدير)"; "manager" -> " (مدير مساعد)"; else -> " (كاشير)" })
         }
+        MobileSyncButton(model, onOpenMobile)
         if (model.data.ownerCode.isNotBlank() || model.data.employees.any { it.code.isNotBlank() }) OutlinedButton(onClick = { model.logout() }) { Text("قفل") }
         OutlinedButton(onClick = onToggleTheme) { Text(if (dark) "فاتح" else "غامق") }
         OutlinedButton(onClick = onChangeActivity) { Text("تغيير النشاط") }
+    }
+}
+
+/**
+ * حالة الاستلام من الموبايل في الشريط العلوي: ظاهرة على كل الشاشات.
+ * مربوط: آخر استلام + زرار «استلام من الموبايل». مش مربوط: زرار يوديه الإعدادات.
+ * الربط مش متظبط في البناء: بيقول كده بصراحة بدل ما يسكت.
+ */
+@Composable
+private fun MobileSyncButton(model: AppModel, onOpenMobile: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    if (!GoogleSync.configured) {
+        Pill("ربط الموبايل مش متظبط")
+        return
+    }
+    if (GoogleSync.linked) {
+        Pill(if (GoogleSync.busy) "بيزامن…" else GoogleSync.lastSyncLabel())
+        OutlinedButton(onClick = { scope.launch { GoogleSync.syncNow(model) } }, enabled = !GoogleSync.busy) { Text("استلام من الموبايل") }
+    } else {
+        Pill("الموبايل مش مربوط")
+        OutlinedButton(onClick = onOpenMobile) { Text("ربط الموبايل") }
     }
 }
 
