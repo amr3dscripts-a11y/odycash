@@ -28,6 +28,12 @@ data class NewItemRequest(
     val buyPrice: Double? = null,
     /** اختياري: مكان الصنف لو المحل عنده مخزن (shop / warehouse). */
     val place: String? = null,
+    /** الوحدة لو مش قطعة (كيلو / لتر / متر)، وبيانات العلبة/الكرتونة، وكود الميزان. */
+    val unit: String? = null,
+    val boxQty: Int? = null,
+    val boxSellPrice: Double? = null,
+    val boxBuyPrice: Double? = null,
+    val plu: String? = null,
 ) {
     val statusLabel: String
         get() = when (status) {
@@ -54,6 +60,11 @@ data class NewItemRequest(
         sellPrice?.let { o.put("sellPrice", it) }
         buyPrice?.let { o.put("buyPrice", it) }
         place?.let { o.put("place", it) }
+        unit?.let { o.put("unit", it) }
+        boxQty?.let { o.put("boxQty", it) }
+        boxSellPrice?.let { o.put("boxSellPrice", it) }
+        boxBuyPrice?.let { o.put("boxBuyPrice", it) }
+        plu?.let { o.put("plu", it) }
         return o
     }
 
@@ -65,13 +76,14 @@ data class NewItemRequest(
             return "NI-" + OffsetDateTime.now(ZoneId.of("Africa/Cairo")).format(f) + "-" + id.takeLast(2).uppercase()
         }
 
-        fun new(name: String, barcode: String, qty: Double? = null, sellPrice: Double? = null, buyPrice: Double? = null, place: String? = null): NewItemRequest {
+        fun new(name: String, barcode: String, qty: Double? = null, sellPrice: Double? = null, buyPrice: Double? = null, place: String? = null, extra: NewItemExtra = NewItemExtra()): NewItemRequest {
             val id = java.util.UUID.randomUUID().toString()
             val now = nowIso()
             return NewItemRequest(
                 id = id, number = makeNumber(id), name = name.trim(), barcode = barcode.trim(),
                 createdAt = now, updatedAt = now, createdBy = "android", rev = 1, status = "submitted", note = "",
                 qty = qty, sellPrice = sellPrice, buyPrice = buyPrice, place = place,
+                unit = extra.unit, boxQty = extra.boxQty, boxSellPrice = extra.boxSell, boxBuyPrice = extra.boxBuy, plu = extra.plu,
             )
         }
 
@@ -93,9 +105,17 @@ data class NewItemRequest(
                 sellPrice = if (o.has("sellPrice") && !o.isNull("sellPrice")) o.optDouble("sellPrice") else null,
                 buyPrice = if (o.has("buyPrice") && !o.isNull("buyPrice")) o.optDouble("buyPrice") else null,
                 place = o.optString("place").ifBlank { null },
+                unit = o.optString("unit").ifBlank { null },
+                boxQty = if (o.has("boxQty") && !o.isNull("boxQty")) o.optInt("boxQty") else null,
+                boxSellPrice = if (o.has("boxSellPrice") && !o.isNull("boxSellPrice")) o.optDouble("boxSellPrice") else null,
+                boxBuyPrice = if (o.has("boxBuyPrice") && !o.isNull("boxBuyPrice")) o.optDouble("boxBuyPrice") else null,
+                plu = o.optString("plu").ifBlank { null },
             )
         }
 
         fun parse(text: String): NewItemRequest? = try { parse(JSONObject(text)) } catch (_: Exception) { null }
     }
 }
+
+/** بيانات إضافية لصنف جديد: الوحدة (كيلو/لتر/متر) وعلبته/كرتونته وكود الميزان. */
+data class NewItemExtra(val unit: String? = null, val boxQty: Int? = null, val boxSell: Double? = null, val boxBuy: Double? = null, val plu: String? = null)

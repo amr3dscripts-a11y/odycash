@@ -9,4 +9,6 @@ data class MobileRequest(
     val qty: String = "", val sell: String = "", val buy: String = "", val at: Long = 0,
     /** مكان الصنف لو المحل عنده مخزن: shop أو warehouse (فاضي = المحل). */
     val place: String = "",
+    /** الوحدة (كيلو/لتر/متر) وبيانات العلبة وكود الميزان. فاضي = قطعة عادية. */
+    val unit: String = "", val boxQty: String = "", val boxSell: String = "", val boxBuy: String = "", val plu: String = "",
 )

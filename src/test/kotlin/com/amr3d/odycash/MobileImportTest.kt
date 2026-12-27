@@ -59,4 +59,20 @@ class MobileImportTest {
         assertEquals(0, m.addToInbox(listOf(a)))
         assertEquals(1, m.data.items.size)
     }
+
+    @Test fun kiloItemsAndBoxesKeepTheirShape() {
+        val kg = MobileImport.parse("""{"id":"k-111111","name":"جبنة","barcode":"","status":"submitted","unit":"كيلو","qty":2.5,"sellPrice":80,"buyPrice":50,"plu":"12345"}""")!!
+        val k = MobileImport.toItem(kg, 1L)
+        assertEquals("كيلو", k.unit); assertEquals(2500, k.qtyMilli); assertEquals(8000, k.price); assertEquals(5000, k.cost); assertEquals("12345", k.plu)
+        val bx = MobileImport.parse("""{"id":"b-222222","name":"عصير","barcode":"622","status":"submitted","qty":24,"boxQty":12,"boxSellPrice":120,"boxBuyPrice":96}""")!!
+        val b = MobileImport.toItem(bx, 1L)
+        assertEquals("قطعة", b.unit); assertEquals(12, b.boxQty); assertEquals(12_000, b.boxPrice)
+        assertEquals(1000, b.price); assertEquals(800, b.cost); assertEquals(24_000, b.qtyMilli); assertEquals(19_200, b.layers.single().costTotal)
+    }
+    @Test fun duplicateScaleCodeIsDroppedOnApprove() {
+        val m = model(StockItem(id = "old", name = "زبدة", unit = "كيلو", plu = "12345", qtyMilli = 1000))
+        val r = MobileImport.parse("""{"id":"k-333333","name":"جبنة","status":"submitted","unit":"كيلو","qty":1,"sellPrice":10,"plu":"12345"}""")!!
+        m.addToInbox(listOf(r)); m.approveRequests(setOf(r.id))
+        assertEquals("", m.data.items.first { it.id != "old" }.plu); assertEquals("12345", m.data.items.first { it.id == "old" }.plu)
+    }
 }

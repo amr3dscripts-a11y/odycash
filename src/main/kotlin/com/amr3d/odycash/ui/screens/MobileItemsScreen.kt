@@ -68,6 +68,8 @@ fun MobileItemsScreen(model: AppModel) {
                                 append("الكمية ").append(r.qty.ifBlank { "-" })
                                 append(" · بيع ").append(r.sell.ifBlank { "-" })
                                 append(" · شراء ").append(r.buy.ifBlank { "-" })
+                                if (r.unit.isNotBlank()) append(" · ").append(r.unit)
+                                if (r.boxQty.isNotBlank()) append(" · علبة ").append(r.boxQty).append(" قطعة")
                                 if (r.place == "warehouse" && model.data.features.warehouse) append(" · للمخزن")
                             }, style = MaterialTheme.typography.bodySmall)
                             if (dup) Text("موجود بالفعل في الأصناف: هيتخطى", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -91,6 +93,11 @@ private fun EditRequestDialog(r: MobileRequest, warehouseOn: Boolean, onSave: (M
     var sell by remember { mutableStateOf(r.sell) }
     var buy by remember { mutableStateOf(r.buy) }
     var place by remember { mutableStateOf(if (r.place == "warehouse") "warehouse" else "shop") }
+    var unit by remember { mutableStateOf(r.unit.ifBlank { "قطعة" }) }
+    var boxQty by remember { mutableStateOf(r.boxQty) }
+    var boxSell by remember { mutableStateOf(r.boxSell) }
+    var boxBuy by remember { mutableStateOf(r.boxBuy) }
+    var plu by remember { mutableStateOf(r.plu) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("تعديل الصنف قبل الاعتماد", fontWeight = FontWeight.Bold) },
@@ -103,6 +110,15 @@ private fun EditRequestDialog(r: MobileRequest, warehouseOn: Boolean, onSave: (M
                     OutlinedTextField(sell, { sell = it }, label = { Text("سعر البيع") }, singleLine = true, modifier = Modifier.weight(1f))
                     OutlinedTextField(buy, { buy = it }, label = { Text("سعر الشراء") }, singleLine = true, modifier = Modifier.weight(1f))
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("الوحدة:"); listOf("قطعة", "كيلو", "لتر", "متر").forEach { u -> FilterChip(unit == u, { unit = u }, { Text(u) }) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(boxQty, { boxQty = it }, label = { Text("قطع في العلبة") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(boxSell, { boxSell = it }, label = { Text("بيع العلبة") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(boxBuy, { boxBuy = it }, label = { Text("شراء العلبة") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                if (unit != "قطعة") OutlinedTextField(plu, { plu = it }, label = { Text("كود الميزان (٥ أرقام)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 if (warehouseOn) Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("الكمية رايحة فين؟  ")
                     RadioButton(place == "shop", { place = "shop" }); Text("المحل")
@@ -111,7 +127,7 @@ private fun EditRequestDialog(r: MobileRequest, warehouseOn: Boolean, onSave: (M
                 }
             }
         },
-        confirmButton = { Button({ if (name.isNotBlank()) onSave(r.copy(name = name.trim(), barcode = barcode.trim(), qty = qty.trim(), sell = sell.trim(), buy = buy.trim(), place = place)) }) { Text("حفظ") } },
+        confirmButton = { Button({ if (name.isNotBlank()) onSave(r.copy(name = name.trim(), barcode = barcode.trim(), qty = qty.trim(), sell = sell.trim(), buy = buy.trim(), place = place, unit = if (unit == "قطعة") "" else unit, boxQty = boxQty.trim(), boxSell = boxSell.trim(), boxBuy = boxBuy.trim(), plu = plu.trim())) }) { Text("حفظ") } },
         dismissButton = { TextButton(onDismiss) { Text("إلغاء") } },
     )
 }

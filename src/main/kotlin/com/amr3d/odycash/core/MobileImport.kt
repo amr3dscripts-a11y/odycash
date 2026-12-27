@@ -21,7 +21,7 @@ object MobileImport {
         fun s(k: String): String = o[k]?.jsonPrimitive?.contentOrNull ?: ""
         val st = s("status")
         if (s("id").isBlank() || s("name").isBlank() || (st.isNotBlank() && st != "submitted")) return@runCatching null
-        MobileRequest(s("id"), s("name").trim(), s("barcode").trim(), s("qty"), s("sellPrice"), s("buyPrice"), now, s("place"))
+        MobileRequest(s("id"), s("name").trim(), s("barcode").trim(), s("qty"), s("sellPrice"), s("buyPrice"), now, s("place"), s("unit"), s("boxQty"), s("boxSellPrice"), s("boxBuyPrice"), s("plu"))
     }.getOrNull()
 
     /** يغيّر حالة ملف الطلب (added / discarded) ويزوّد رقم النسخة، عشان الموبايل يعرف اللي حصل. */
@@ -38,11 +38,16 @@ object MobileImport {
     /** يحوّل الطلب لصنف: السعر بالقروش، والكمية بالألف، ولو فيه كمية وسعر شراء بتتعمل طبقة تكلفة. */
     fun toItem(r: MobileRequest, now: Long): StockItem {
         val qty = (Inv.parse(r.qty, 3) ?: 0L).coerceAtLeast(0L)
-        val sell = (Inv.parse(r.sell, 2) ?: 0L).coerceAtLeast(0L)
-        val buy = (Inv.parse(r.buy, 2) ?: 0L).coerceAtLeast(0L)
+        val bq = (r.boxQty.toDoubleOrNull()?.toInt() ?: 0).let { if (it >= 2) it else 0 }
+        val boxSell = (Inv.parse(r.boxSell, 2) ?: 0L).coerceAtLeast(0L); val boxBuy = (Inv.parse(r.boxBuy, 2) ?: 0L).coerceAtLeast(0L)
+        var sell = (Inv.parse(r.sell, 2) ?: 0L).coerceAtLeast(0L)
+        var buy = (Inv.parse(r.buy, 2) ?: 0L).coerceAtLeast(0L)
+        // لو اتكتب سعر العلبة بس، سعر القطعة = سعر العلبة ÷ عدد القطع
+        if (sell == 0L && bq > 0 && boxSell > 0) sell = boxSell / bq
+        if (buy == 0L && bq > 0 && boxBuy > 0) buy = boxBuy / bq
         val layers = if (qty > 0 && buy > 0) listOf(CostLayer(now, qty, Money.lineTotal(buy, qty))) else emptyList()
         val wh = r.place == "warehouse"
-        return StockItem(id = "m$now-${r.id.takeLast(6)}", name = r.name, barcode = r.barcode, cost = buy, price = sell,
+        return StockItem(id = "m$now-${r.id.takeLast(6)}", name = r.name, barcode = r.barcode, unit = r.unit.trim().ifBlank { "قطعة" }, boxQty = bq, boxPrice = if (bq > 0) boxSell else 0L, plu = r.plu.trim(), cost = buy, price = sell,
             qtyMilli = if (wh) 0 else qty, warehouseMilli = if (wh) qty else 0, layers = layers)
     }
 }

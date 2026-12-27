@@ -226,7 +226,8 @@ class AppModel(private val store: Store, initial: Loaded) {
             picked.forEach { r ->
                 if (r.barcode.isNotBlank() && items.any { it.barcode == r.barcode }) dup++
                 else {
-                    val r2 = if (r.place == "warehouse" && !d.features.warehouse) r.copy(place = "shop") else r
+                    val r1 = if (r.place == "warehouse" && !d.features.warehouse) r.copy(place = "shop") else r
+                    val r2 = if (r1.plu.isNotBlank() && items.any { it.plu == r1.plu }) r1.copy(plu = "") else r1
                     items = items + MobileImport.toItem(r2, now); added++
                 }
             }

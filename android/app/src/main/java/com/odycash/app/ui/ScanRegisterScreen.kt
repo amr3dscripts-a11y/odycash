@@ -58,6 +58,13 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     var sell by remember { mutableStateOf("") }
     var buy by remember { mutableStateOf("") }
     var place by remember { mutableStateOf("shop") }
+    var unit by remember { mutableStateOf("قطعة") }
+    var packed by remember { mutableStateOf(false) }
+    var boxQ by remember { mutableStateOf("") }
+    var boxSell by remember { mutableStateOf("") }
+    var boxBuy by remember { mutableStateOf("") }
+    var inBoxes by remember { mutableStateOf(false) }
+    var plu by remember { mutableStateOf("") }
     val hasWarehouse = state.casherk?.caps?.contains("warehouse") == true
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
@@ -67,7 +74,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     val sentBefore = remember(code, state.newItems) { if (code.isBlank()) null else state.newItems.firstOrNull { it.barcode == code } }
     val focus = remember { FocusRequester() }
 
-    fun reset() { code = ""; name = ""; qty = ""; sell = ""; buy = ""; place = "shop"; msg = null }
+    fun reset() { code = ""; name = ""; qty = ""; sell = ""; buy = ""; place = "shop"; unit = "قطعة"; packed = false; boxQ = ""; boxSell = ""; boxBuy = ""; inBoxes = false; plu = ""; msg = null }
 
     LaunchedEffect(code) {
         if (code.isNotBlank()) { delay(200); runCatching { focus.requestFocus() } }
@@ -76,13 +83,24 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     fun saveNew() {
         if (busy) return
         if (name.isBlank()) { Toast.makeText(context, "اكتب اسم الصنف الأول", Toast.LENGTH_LONG).show(); return }
+        val bq = boxQ.trim().toIntOrNull()
+        if (packed && unit == "قطعة" && (bq == null || bq < 2)) { Toast.makeText(context, "اكتب عدد القطع في العلبة (٢ أو أكتر)", Toast.LENGTH_LONG).show(); return }
+        if (plu.isNotBlank() && (plu.trim().length != 5 || !plu.trim().all { it.isDigit() })) { Toast.makeText(context, "كود الميزان لازم يكون ٥ أرقام", Toast.LENGTH_LONG).show(); return }
+        val rawQty = num(qty)
+        val pieces = if (packed && inBoxes && rawQty != null && bq != null) rawQty * bq else rawQty
+        val extra = com.odycash.app.core.NewItemExtra(
+            unit = if (unit == "قطعة") null else unit,
+            boxQty = if (packed && unit == "قطعة") bq else null,
+            boxSell = if (packed) num(boxSell) else null, boxBuy = if (packed) num(boxBuy) else null,
+            plu = plu.trim().ifBlank { null },
+        )
         scope.launch {
             busy = true
-            val err = state.submitNewItem(name.trim(), code, num(qty), num(sell), num(buy), if (hasWarehouse) place else null)
+            val err = state.submitNewItem(name.trim(), code, pieces, num(sell), num(buy), if (hasWarehouse) place else null, extra)
             busy = false
             if (err != null) msg = err else {
                 done++
-                Toast.makeText(context, "اتحفظ على الدرايف، هيوصل للكمبيوتر لما Odycash يتربط", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, "اتبعت للكمبيوتر على الدرايف", Toast.LENGTH_SHORT).show()
                 reset()
             }
         }
@@ -103,7 +121,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
         if (code.isBlank()) {
             // المرحلة ١: الكاميرا بالشاشة كلها
             BarcodeScanner(
-                onCode = { c -> if (!busy) { code = c; name = ""; qty = ""; sell = ""; buy = ""; msg = null } },
+                onCode = { c -> if (!busy) { reset(); code = c } },
                 onClose = onClose,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -165,24 +183,62 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                             BigTextButton("المخزن", onClick = { place = "warehouse" }, filled = place == "warehouse", modifier = Modifier.weight(1f))
                         }
                     }
+                    Text("نوع الصنف", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("قطعة", "كيلو", "لتر", "متر").forEach { u ->
+                            BigTextButton(u, onClick = { unit = u; if (u != "قطعة") { packed = false; inBoxes = false } }, filled = unit == u, modifier = Modifier.weight(1f))
+                        }
+                    }
+                    if (unit == "قطعة") {
+                        BigTextButton(if (packed) "له علبة / كرتونة ✓" else "له علبة / كرتونة؟", onClick = { packed = !packed; if (!packed) inBoxes = false }, filled = packed, modifier = Modifier.fillMaxWidth())
+                        if (packed) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = boxQ, onValueChange = { boxQ = it }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                    label = { Text("قطع في العلبة") }, modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = boxSell, onValueChange = { boxSell = it }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                    label = { Text("بيع العلبة") }, modifier = Modifier.weight(1f),
+                                )
+                                OutlinedTextField(
+                                    value = boxBuy, onValueChange = { boxBuy = it }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                    label = { Text("شراء العلبة") }, modifier = Modifier.weight(1f),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BigTextButton("العدد بالقطع", onClick = { inBoxes = false }, filled = !inBoxes, modifier = Modifier.weight(1f))
+                                BigTextButton("العدد بالعلب", onClick = { inBoxes = true }, filled = inBoxes, modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = qty, onValueChange = { qty = it }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                            label = { Text("العدد") }, modifier = Modifier.weight(1f),
+                            label = { Text(if (unit != "قطعة") "الكمية ($unit)" else if (packed && inBoxes) "عدد العلب" else "العدد") }, modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
                             value = sell, onValueChange = { sell = it }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                            label = { Text("البيع") }, modifier = Modifier.weight(1f),
+                            label = { Text(if (unit != "قطعة") "سعر ال$unit" else "البيع") }, modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
                             value = buy, onValueChange = { buy = it }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (unit != "قطعة") ImeAction.Next else ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { saveNew() }),
-                            label = { Text("الشراء") }, modifier = Modifier.weight(1f),
+                            label = { Text(if (unit != "قطعة") "شراء ال$unit" else "الشراء") }, modifier = Modifier.weight(1f),
                         )
                     }
+                    if (unit != "قطعة") OutlinedTextField(
+                        value = plu, onValueChange = { plu = it }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { saveNew() }),
+                        label = { Text("كود الميزان (٥ أرقام، اختياري)") }, modifier = Modifier.fillMaxWidth(),
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BigTextButton("تخطي", onClick = { reset() }, filled = false, modifier = Modifier.weight(1f))
                         BigTextButton(if (busy) "بيحفظ…" else "حفظ", onClick = { saveNew() }, modifier = Modifier.weight(1f))
