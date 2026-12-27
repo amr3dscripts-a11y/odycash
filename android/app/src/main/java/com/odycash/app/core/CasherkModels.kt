@@ -142,6 +142,48 @@ data class CCustomer(
     val debt: Double = 0.0,
 )
 
+/**
+ * وحدات المحل اللي كاشيرك بيبعتها في كتلة `units` في الملخص (cap `units.v1`):
+ * {"enabled":["piece","kg"],"warehouse":true,"scale":{"piece":1,"kg":1000,"l":1000,"m":100}}
+ * المفاتيح: piece | kg | l | m. الوحدة الأساسية: القطعة، والكيلو = جرام، واللتر = مللي، والمتر = سم.
+ * `enabled` هي الوحدات اللي المحل مفعّلها في كاشيرك؛ الموبايل ما بيخمّنش وحدات من عنده.
+ */
+data class CUnits(
+    val enabled: List<String> = emptyList(),
+    val warehouse: Boolean = false,
+    val scale: Map<String, Int> = emptyMap(),
+) {
+    /** الوحدات المفعّلة اللي الموبايل يعرف يعرضها، بترتيب كاشيرك ومن غير تكرار. */
+    val usable: List<String> get() = enabled.map { norm(it) }.filter { it in KEYS }.distinct()
+
+    /** مقياس الوحدة الأساسية: من كاشيرك، وإلا الافتراضي المعروف للوحدة. */
+    fun scaleOf(key: String): Int = (scale[norm(key)] ?: 0).takeIf { it >= 1 } ?: Units.defaultScale(norm(key))
+
+    /** اسم الوحدة اللي بيتعرض للكاشير: قطعة / كيلو / لتر / متر. */
+    fun label(key: String): String = if (norm(key) == PIECE) "قطعة" else Units.display(norm(key))
+
+    /** الوحدة الأساسية اللي الكمية بتتبعت بيها: قطعة / جرام / مللي / سم. */
+    fun baseLabel(key: String): String = Units.baseWord(norm(key))
+
+    companion object {
+        const val PIECE = "piece"
+        val KEYS = listOf(PIECE, "kg", "l", "m")
+
+        fun norm(k: String): String = k.trim().lowercase()
+
+        /** يقرأ الكتلة بتسامح: أي وحدة مش معروفة بتتجاهل، والمقياس الغلط بيرجع للافتراضي. */
+        fun parse(o: JSONObject?): CUnits? {
+            if (o == null) return null
+            val a = o.optJSONArray("enabled")
+            val enabled = if (a == null) emptyList() else (0 until a.length()).mapNotNull { i -> a.optString(i).takeIf { it.isNotBlank() } }
+            val sc = o.optJSONObject("scale")
+            val scale = LinkedHashMap<String, Int>()
+            sc?.keys()?.forEach { k -> val v = sc.optInt(k, 0); if (v >= 1) scale[norm(k)] = v }
+            return CUnits(enabled = enabled, warehouse = o.optBoolean("warehouse", false), scale = scale)
+        }
+    }
+}
+
 data class CasherkSummary(
     val schemaVersion: Int,
     val generatedAt: String,
@@ -161,9 +203,17 @@ data class CasherkSummary(
     val customers: List<CCustomer> = emptyList(),
     /** إمكانيات كاشيرك على الكمبيوتر (مثلًا scale.v1, cmd.v2). فاضية = نسخة قديمة. */
     val caps: Set<String> = emptySet(),
+    /** كتلة وحدات المحل من الملخص (cap units.v1). null = كاشيرك قديم أو مش باعت الكتلة. */
+    val units: CUnits? = null,
 ) {
     /** كاشيرك فاهم الأرقام الصحيحة بالوحدة الأساسية (جرام/مللي/سم). */
     val supportsScale: Boolean get() = "scale.v1" in caps
+    /** كاشيرك بيبعت الوحدات المفعّلة فعلًا (cap units.v1 + كتلة فيها وحدات معروفة). */
+    val unitsReady: Boolean get() = "units.v1" in caps && units != null && units.usable.isNotEmpty()
+    /** الوحدات اللي تتاخد في تسجيل صنف جديد: المفعّلة لو الـcap موجود، وإلا القطعة بس (من غير تخمين). */
+    val registerUnits: List<String> get() = if (unitsReady) units!!.usable else listOf(CUnits.PIECE)
+    /** المحل عنده مخزن: cap warehouse أو units.warehouse. */
+    val warehouseAvailable: Boolean get() = "warehouse" in caps || units?.warehouse == true
     val lowStock: List<CItem> get() = stock.filter { it.lowStock }
 }
 
@@ -238,6 +288,7 @@ object CasherkParser {
                 CSupplier(it.optString("id"), it.optString("name"), it.optString("phone"), it.optDouble("owed", 0.0), it.optDouble("credit", 0.0))
             },
             caps = o.optJSONArray("caps")?.let { a -> (0 until a.length()).map { a.optString(it) }.filter { it.isNotBlank() }.toSet() } ?: emptySet(),
+            units = CUnits.parse(o.optJSONObject("units")),
             customers = list(o.optJSONArray("customers")) {
                 CCustomer(
                     it.optString("id"), it.optString("name"), it.optString("phone"),

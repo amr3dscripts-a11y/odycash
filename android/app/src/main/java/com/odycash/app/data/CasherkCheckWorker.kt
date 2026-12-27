@@ -25,7 +25,7 @@ class CasherkCheckWorker(ctx: Context, params: WorkerParameters) : CoroutineWork
         val clientId = BuildConfig.CASHERK_CLIENT_ID.trim()
         if (clientId.isBlank()) return Result.success()
         val auth = Auth(
-            applicationContext, clientId, BuildConfig.CASHERK_CLIENT_SECRET.trim(),
+            applicationContext, clientId, "",   // مفيش سر عميل: PKCE بس (زي AppState)
             scope = Auth.SCOPE_APPDATA, prefsName = "auth_casherk",
         )
         if (!auth.isConnected) return Result.success()

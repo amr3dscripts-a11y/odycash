@@ -1,7 +1,13 @@
 package com.odycash.app.ui
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import android.util.Size
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +48,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.compose.ui.text.style.TextAlign
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -61,24 +71,56 @@ import java.util.concurrent.Executors
 @Composable
 fun BarcodeScanner(onCode: (String) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    var granted by remember {
-        mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+    val activity = remember(context) { context.findActivity() }
+    fun grantedNow() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    // أندرويد بيرجع false من shouldShowRequestPermissionRationale بعد رفضين (أو «متسألش تاني»)،
+    // وساعتها نافذة الإذن مش هتظهر تاني — الطريق الوحيد إعدادات التطبيق.
+    fun canAskNow(askedBefore: Boolean) =
+        activity != null && (!askedBefore || ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.CAMERA))
+
+    var granted by remember { mutableStateOf(grantedNow()) }
+    var asked by remember { mutableStateOf(false) }
+    var canAsk by remember { mutableStateOf(canAskNow(false)) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        asked = true
+        granted = ok
+        canAsk = !ok && canAskNow(true)
     }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted = it }
     LaunchedEffect(Unit) { if (!granted) launcher.launch(Manifest.permission.CAMERA) }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    // رجوع من إعدادات التطبيق: نعيد الفحص بدل ما الشاشة تفضل على «مفيش إذن» وزر الإذن ميت
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_RESUME) {
+                granted = grantedNow()
+                if (!granted) canAsk = canAskNow(asked)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     if (!granted) {
         Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("محتاجين إذن الكاميرا عشان نقرا الباركود", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (canAsk) "لو رفضت الإذن قبل كده، اضغط «اطلب الإذن» واختار «أثناء استخدام التطبيق»."
+                else "الإذن مرفوض مرتين وأندرويد مش هيسأل تاني. افتح إعدادات التطبيق، فعّل «الكاميرا»، وارجع للشاشة دي.",
+                fontSize = 14.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 10.dp),
+            )
             Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("اطلب الإذن") }
+                if (canAsk) {
+                    Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("اطلب الإذن") }
+                } else {
+                    Button(onClick = { openAppSettings(context) }) { Text("افتح إعدادات التطبيق") }
+                }
                 OutlinedButton(onClick = onClose) { Text("رجوع") }
             }
         }
         return
     }
 
-    val lifecycleOwner = LocalLifecycleOwner.current
     val feedback = remember { ScanFeedback(context) }
     val confirmer = remember { ScanConfirmer() }
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -178,5 +220,27 @@ fun BarcodeScanner(onCode: (String) -> Unit, onClose: () -> Unit, modifier: Modi
                 Button(onClick = onClose, modifier = Modifier.weight(1f)) { Text("تم") }
             }
         }
+    }
+}
+
+/** النشاط اللي جواه الـ composable — محتاجينه لـ shouldShowRequestPermissionRationale. */
+private fun Context.findActivity(): Activity? {
+    var c: Context? = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        val base = c.baseContext
+        if (base === c) return null
+        c = base
+    }
+    return null
+}
+
+/** إعدادات التطبيق نفسها (مش إعدادات النظام كلها) — المستخدم يفعّل الكاميرا ويرجع. */
+private fun openAppSettings(context: Context) {
+    runCatching {
+        context.startActivity(
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
     }
 }

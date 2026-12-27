@@ -46,8 +46,12 @@ class AppState(context: Context) {
     /** معرّف عميل كاشيرك: من متغيرات البيئة لو موجودة، وإلا نفس عميل سطح المكتب اللي في drive_config.xml. */
     private val casherkClientId: String = BuildConfig.CASHERK_CLIENT_ID.trim()
         .ifBlank { appContext.getString(R.string.drive_client_id).trim() }
-    private val casherkSecret: String = BuildConfig.CASHERK_CLIENT_SECRET.trim()
-        .ifBlank { appContext.getString(R.string.drive_client_secret).trim() }
+    /**
+     * مفيش سر عميل خالص: Auth بيعمل PKCE (code_verifier + S256 challenge)،
+     * وجوجل بتقبل تبديل الكود من غير client_secret للتطبيقات المثبّتة.
+     * أي سر هنا بيتبعت في الطلب من غير داعي.
+     */
+    private val casherkSecret: String = ""
 
     /** ربط تاني منفصل لكاشيرك: معرّف عميل كاشيرك وصلاحية appdata، وتخزين توكن لوحده. null لو مش متظبط في البيلد. */
     val casherkAuth: Auth? = if (casherkClientId.isBlank()) null else Auth(

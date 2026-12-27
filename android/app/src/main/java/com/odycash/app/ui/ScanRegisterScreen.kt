@@ -32,9 +32,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.odycash.app.AppState
+import com.odycash.app.core.CUnits
+import com.odycash.app.core.NewItemExtra
 import com.odycash.app.core.NewItemRequest
 import com.odycash.app.core.StocktakeDraft
 import com.odycash.app.core.StocktakeDraftLine
+import com.odycash.app.core.Units
+import com.odycash.app.core.fmtQty
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -46,26 +50,39 @@ private fun num(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull(
  * 2) الكاميرا بتختفي ويظهر نموذج قصير، والمؤشر ينزل على أول خانة، فلوحة المفاتيح ما تغطيش حاجة.
  *    - باركود موجود: اسمه ورصيده + العدد بس (بيتحط في مسودة الجرد) + تخطي.
  *    - باركود جديد: الاسم والعدد وسعر البيع وسعر الشراء، وبيتحفظ على الدرايف لحد ما Odycash على الكمبيوتر يستلمه.
+ *
+ * الوحدات: بنعرض بس الوحدات اللي المحل مفعّلها، وبتيجي من كتلة `units` في ملخص كاشيرك (cap `units.v1`).
+ * الكمية بتتكتب بالوحدة الكبيرة (2.5 كيلو) وبتتبعت لكاشيرك بالوحدة الأساسية (2500 جرام) عن طريق [Units.toBase].
+ * لو الكاشيرك المتوصل قديم ومش بيبعت الوحدات، بنقول «حدّث كاشيرك» ونسجّل بالقطعة بس — من غير تخمين.
+ *
+ * العلبة والكرتونة وكود الميزان (من نسخة الويندوز): العلبة للقطعة بس (عدد قطع + سعر علبة)،
+ * وكود الميزان للصنف بالوزن/القياس. الكمية اللي بالعلب بتتحوّل لقطع قبل الإرسال.
  */
 @Composable
 fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val stock = state.casherk?.stock ?: emptyList()
+    val summary = state.casherk
+    val units = summary?.units
+    val unitsReady = summary?.unitsReady == true
+    val unitChoices = summary?.registerUnits ?: listOf(CUnits.PIECE)
+    val warehouseAvailable = summary?.warehouseAvailable == true
+
     var code by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var qty by remember { mutableStateOf("") }
     var sell by remember { mutableStateOf("") }
     var buy by remember { mutableStateOf("") }
     var place by remember { mutableStateOf("shop") }
-    var unit by remember { mutableStateOf("قطعة") }
+    // الوحدة المختارة: أول وحدة مفعّلة من كاشيرك، وبتترجع لأول واحدة لو قايمة الوحدات اتغيرت من الكمبيوتر
+    var unitKey by remember(unitChoices.joinToString(",")) { mutableStateOf(unitChoices.firstOrNull() ?: CUnits.PIECE) }
     var packed by remember { mutableStateOf(false) }
     var boxQ by remember { mutableStateOf("") }
     var boxSell by remember { mutableStateOf("") }
     var boxBuy by remember { mutableStateOf("") }
     var inBoxes by remember { mutableStateOf(false) }
     var plu by remember { mutableStateOf("") }
-    val hasWarehouse = state.casherk?.caps?.contains("warehouse") == true
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf<String?>(null) }
     var done by remember { mutableStateOf(0) }
@@ -74,7 +91,18 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     val sentBefore = remember(code, state.newItems) { if (code.isBlank()) null else state.newItems.firstOrNull { it.barcode == code } }
     val focus = remember { FocusRequester() }
 
-    fun reset() { code = ""; name = ""; qty = ""; sell = ""; buy = ""; place = "shop"; unit = "قطعة"; packed = false; boxQ = ""; boxSell = ""; boxBuy = ""; inBoxes = false; plu = ""; msg = null }
+    val measured = unitsReady && Units.isMeasured(unitKey)
+    val unitScale = if (measured) (units?.scaleOf(unitKey) ?: Units.defaultScale(unitKey)) else 1
+    val unitLabel = if (unitsReady) (units?.label(unitKey) ?: Units.display(unitKey)) else "قطعة"
+    val baseLabel = if (measured) (units?.baseLabel(unitKey) ?: Units.baseWord(unitKey)) else "قطعة"
+    val qtyNum = num(qty)
+    val baseQty = qtyNum?.let { Units.toBase(it, unitScale) }
+
+    fun reset() {
+        code = ""; name = ""; qty = ""; sell = ""; buy = ""; place = "shop"
+        unitKey = unitChoices.firstOrNull() ?: CUnits.PIECE
+        packed = false; boxQ = ""; boxSell = ""; boxBuy = ""; inBoxes = false; plu = ""; msg = null
+    }
 
     LaunchedEffect(code) {
         if (code.isNotBlank()) { delay(200); runCatching { focus.requestFocus() } }
@@ -84,19 +112,31 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
         if (busy) return
         if (name.isBlank()) { Toast.makeText(context, "اكتب اسم الصنف الأول", Toast.LENGTH_LONG).show(); return }
         val bq = boxQ.trim().toIntOrNull()
-        if (packed && unit == "قطعة" && (bq == null || bq < 2)) { Toast.makeText(context, "اكتب عدد القطع في العلبة (٢ أو أكتر)", Toast.LENGTH_LONG).show(); return }
-        if (plu.isNotBlank() && (plu.trim().length != 5 || !plu.trim().all { it.isDigit() })) { Toast.makeText(context, "كود الميزان لازم يكون ٥ أرقام", Toast.LENGTH_LONG).show(); return }
-        val rawQty = num(qty)
-        val pieces = if (packed && inBoxes && rawQty != null && bq != null) rawQty * bq else rawQty
-        val extra = com.odycash.app.core.NewItemExtra(
-            unit = if (unit == "قطعة") null else unit,
-            boxQty = if (packed && unit == "قطعة") bq else null,
-            boxSell = if (packed) num(boxSell) else null, boxBuy = if (packed) num(boxBuy) else null,
-            plu = plu.trim().ifBlank { null },
+        if (packed && !measured && (bq == null || bq < 2)) { Toast.makeText(context, "اكتب عدد القطع في العلبة (٢ أو أكتر)", Toast.LENGTH_LONG).show(); return }
+        if (measured && plu.isNotBlank() && (plu.trim().length != 5 || !plu.trim().all { it.isDigit() })) { Toast.makeText(context, "كود الميزان لازم يكون ٥ أرقام", Toast.LENGTH_LONG).show(); return }
+        // الكمية بالوحدة الأساسية: جرام للكيلو، مللي لللتر، سم للمتر، وقطعة كاملة للقطعة
+        val base: Double? = if (qtyNum == null) null else {
+            val b = Units.toBase(qtyNum, unitScale)
+            if (b == null) {
+                val why = if (measured) "الكمية أصغر من $baseLabel — اكتب رقم صحيح بال$baseLabel" else "الكمية لازم تكون رقم صحيح بالقطعة"
+                Toast.makeText(context, why, Toast.LENGTH_LONG).show()
+                return
+            }
+            b.toDouble()
+        }
+        // العلبة: لو الكمية بالعلب، القطع = العلب × عدد القطع في العلبة (القطعة مقياسها 1)
+        val pieces = if (packed && !measured && inBoxes && base != null && bq != null) base * bq else base
+        val extra = NewItemExtra(
+            unitWord = if (measured) Units.display(unitKey) else null,
+            scale = if (measured) unitScale else null,
+            boxQty = if (packed && !measured) bq else null,
+            boxSell = if (packed && !measured) num(boxSell) else null,
+            boxBuy = if (packed && !measured) num(boxBuy) else null,
+            plu = if (measured) plu.trim().ifBlank { null } else null,
         )
         scope.launch {
             busy = true
-            val err = state.submitNewItem(name.trim(), code, pieces, num(sell), num(buy), if (hasWarehouse) place else null, extra)
+            val err = state.submitNewItem(name.trim(), code, pieces, num(sell), num(buy), if (warehouseAvailable) place else null, extra)
             busy = false
             if (err != null) msg = err else {
                 done++
@@ -164,7 +204,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                     CCard {
                         Text("اتسجّل قبل كده من الموبايل", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = OkGreen)
                         Text(sentBefore.name, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-                        sentBefore.qty?.let { q -> Text("العدد: ${if (q % 1.0 == 0.0) q.toLong().toString() else q.toString()}", fontSize = 16.sp) }
+                        sentBefore.qtyText()?.let { Text("العدد: $it", fontSize = 16.sp) }
                         Text(code, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     BigTextButton("تخطي", onClick = { reset() }, modifier = Modifier.fillMaxWidth())
@@ -176,20 +216,37 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                         label = { Text("اسم الصنف") },
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
-                    if (hasWarehouse) {
+                    if (warehouseAvailable) {
                         Text("الكمية دي رايحة فين؟", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BigTextButton("المحل", onClick = { place = "shop" }, filled = place == "shop", modifier = Modifier.weight(1f))
                             BigTextButton("المخزن", onClick = { place = "warehouse" }, filled = place == "warehouse", modifier = Modifier.weight(1f))
                         }
                     }
-                    Text("نوع الصنف", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("قطعة", "كيلو", "لتر", "متر").forEach { u ->
-                            BigTextButton(u, onClick = { unit = u; if (u != "قطعة") { packed = false; inBoxes = false } }, filled = unit == u, modifier = Modifier.weight(1f))
+                    if (!unitsReady) {
+                        // كاشيرك قديم: مش بنخمّن وحدات المحل، بنسجّل بالقطعة ونقول للمستخدم يحدّث
+                        CCard {
+                            Text("حدّث كاشيرك", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error)
+                            Text(
+                                "نسخة الكاشيرك المتوصلة مش بتبعت وحدات المحل، فالتسجيل هنا بالقطعة بس. " +
+                                    "حدّث كاشيرك على الكمبيوتر واعمل مزامنة عشان تظهر وحدات الكيلو واللتر والمتر.",
+                                fontSize = 14.sp,
+                            )
+                        }
+                    } else if (unitChoices.size > 1) {
+                        Text("الوحدة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            unitChoices.forEach { k ->
+                                BigTextButton(
+                                    units?.label(k) ?: Units.display(k),
+                                    onClick = { unitKey = k; if (Units.isMeasured(k)) { packed = false; inBoxes = false } },
+                                    filled = unitKey == k,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                         }
                     }
-                    if (unit == "قطعة") {
+                    if (!measured) {
                         BigTextButton(if (packed) "له علبة / كرتونة ✓" else "له علبة / كرتونة؟", onClick = { packed = !packed; if (!packed) inBoxes = false }, filled = packed, modifier = Modifier.fillMaxWidth())
                         if (packed) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,22 +275,42 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = qty, onValueChange = { qty = it }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                            label = { Text(if (unit != "قطعة") "الكمية ($unit)" else if (packed && inBoxes) "عدد العلب" else "العدد") }, modifier = Modifier.weight(1f),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = if (measured) KeyboardType.Decimal else KeyboardType.Number,
+                                imeAction = ImeAction.Next,
+                            ),
+                            label = { Text(if (measured) "الكمية ($unitLabel)" else if (packed && inBoxes) "عدد العلب" else "العدد") },
+                            modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
                             value = sell, onValueChange = { sell = it }, singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                            label = { Text(if (unit != "قطعة") "سعر ال$unit" else "البيع") }, modifier = Modifier.weight(1f),
+                            label = { Text(if (measured) "سعر ال$unitLabel" else "البيع") }, modifier = Modifier.weight(1f),
                         )
                         OutlinedTextField(
                             value = buy, onValueChange = { buy = it }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (unit != "قطعة") ImeAction.Next else ImeAction.Done),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (measured) ImeAction.Next else ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { saveNew() }),
-                            label = { Text(if (unit != "قطعة") "شراء ال$unit" else "الشراء") }, modifier = Modifier.weight(1f),
+                            label = { Text(if (measured) "شراء ال$unitLabel" else "الشراء") }, modifier = Modifier.weight(1f),
                         )
                     }
-                    if (unit != "قطعة") OutlinedTextField(
+                    // الوحدة الكبيرة للعرض، والرقم اللي هيتبعت لكاشيرك بالوحدة الأساسية
+                    if (qtyNum != null) {
+                        val boxes = boxQ.trim().toIntOrNull()
+                        val pieces = if (packed && !measured && inBoxes && baseQty != null && boxes != null) baseQty * boxes else baseQty
+                        if (pieces != null) {
+                            Text(
+                                "هتتبعت لكاشيرك: ${fmtQty(pieces.toDouble())} $baseLabel" +
+                                    (if (measured) " (= ${fmtQty(qtyNum)} $unitLabel)" else ""),
+                                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else if (measured) {
+                            Text("أصغر من $baseLabel — اكتب رقم صحيح بال$baseLabel", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+                        } else {
+                            Text("القطعة بتتبعت رقم صحيح", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    if (measured) OutlinedTextField(
                         value = plu, onValueChange = { plu = it }, singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { saveNew() }),
