@@ -51,12 +51,13 @@ private fun num(s: String): Double? = s.trim().replace(',', '.').toDoubleOrNull(
  *    - باركود موجود: اسمه ورصيده + العدد بس (بيتحط في مسودة الجرد) + تخطي.
  *    - باركود جديد: الاسم والعدد وسعر البيع وسعر الشراء، وبيتحفظ على الدرايف لحد ما Odycash على الكمبيوتر يستلمه.
  *
+ * النموذج مقسّم مجموعات، وكل حقل بيظهر مرة واحدة بس:
+ *   الصنف (الاسم + الباركود) · الوحدة · المخزون (الكمية + المحل/المخزن) · الأسعار (بيع/شراء) ·
+ *   العلبة (بتتفتح بس لو «له علبة/كرتونة» مفعّل) · كود الميزان (للوزن/القياس بس).
+ *
  * الوحدات: بنعرض بس الوحدات اللي المحل مفعّلها، وبتيجي من كتلة `units` في ملخص كاشيرك (cap `units.v1`).
  * الكمية بتتكتب بالوحدة الكبيرة (2.5 كيلو) وبتتبعت لكاشيرك بالوحدة الأساسية (2500 جرام) عن طريق [Units.toBase].
  * لو الكاشيرك المتوصل قديم ومش بيبعت الوحدات، بنقول «حدّث كاشيرك» ونسجّل بالقطعة بس — من غير تخمين.
- *
- * العلبة والكرتونة وكود الميزان (من نسخة الويندوز): العلبة للقطعة بس (عدد قطع + سعر علبة)،
- * وكود الميزان للصنف بالوزن/القياس. الكمية اللي بالعلب بتتحوّل لقطع قبل الإرسال.
  */
 @Composable
 fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
@@ -98,6 +99,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
     val baseLabel = if (measured) (units?.baseLabel(unitKey) ?: Units.baseWord(unitKey)) else "قطعة"
     val qtyNum = num(qty)
     val baseQty = qtyNum?.let { Units.toBase(it, unitScale) }
+    val boxed = packed && !measured
 
     fun reset() {
         code = ""; name = ""; qty = ""; sell = ""; buy = ""; place = "shop"
@@ -113,7 +115,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
         if (busy) return
         if (name.isBlank()) { Toast.makeText(context, "اكتب اسم الصنف الأول", Toast.LENGTH_LONG).show(); return }
         val bq = boxQ.trim().toIntOrNull()
-        if (packed && !measured && (bq == null || bq < 2)) { Toast.makeText(context, "اكتب عدد القطع في العلبة (٢ أو أكتر)", Toast.LENGTH_LONG).show(); return }
+        if (boxed && (bq == null || bq < 2)) { Toast.makeText(context, "اكتب عدد القطع في العلبة (٢ أو أكتر)", Toast.LENGTH_LONG).show(); return }
         if (measured && plu.isNotBlank() && (plu.trim().length != 5 || !plu.trim().all { it.isDigit() })) { Toast.makeText(context, "كود الميزان لازم يكون ٥ أرقام", Toast.LENGTH_LONG).show(); return }
         // الكمية بالوحدة الأساسية: جرام للكيلو، مللي لللتر، سم للمتر، وقطعة كاملة للقطعة
         val base: Double? = if (qtyNum == null) null else {
@@ -126,13 +128,13 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
             b.toDouble()
         }
         // العلبة: لو الكمية بالعلب، القطع = العلب × عدد القطع في العلبة (القطعة مقياسها 1)
-        val pieces = if (packed && !measured && inBoxes && base != null && bq != null) base * bq else base
+        val pieces = if (boxed && inBoxes && base != null && bq != null) base * bq else base
         val extra = NewItemExtra(
             unitWord = if (measured) Units.display(unitKey) else null,
             scale = if (measured) unitScale else null,
-            boxQty = if (packed && !measured) bq else null,
-            boxSell = if (packed && !measured) num(boxSell) else null,
-            boxBuy = if (packed && !measured) num(boxBuy) else null,
+            boxQty = if (boxed) bq else null,
+            boxSell = if (boxed) num(boxSell) else null,
+            boxBuy = if (boxed) num(boxBuy) else null,
             plu = if (measured) plu.trim().ifBlank { null } else null,
         )
         scope.launch {
@@ -210,20 +212,21 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                     }
                     BigTextButton("تخطي", onClick = { reset() }, modifier = Modifier.fillMaxWidth())
                 } else {
-                    Text("صنف جديد: $code", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = BrandOrange)
+                    // ---------- ١) الصنف ----------
+                    SectionTitle("الصنف")
                     OutlinedTextField(
                         value = name, onValueChange = { name = it }, singleLine = true,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                         label = { Text("اسم الصنف") },
                         modifier = Modifier.fillMaxWidth().focusRequester(focus),
                     )
-                    if (warehouseAvailable) {
-                        Text("الكمية دي رايحة فين؟", fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            BigTextButton("المحل", onClick = { place = "shop" }, filled = place == "shop", modifier = Modifier.weight(1f))
-                            BigTextButton("المخزن", onClick = { place = "warehouse" }, filled = place == "warehouse", modifier = Modifier.weight(1f))
-                        }
-                    }
+                    OutlinedTextField(
+                        value = code, onValueChange = {}, singleLine = true, enabled = false,
+                        label = { Text("الباركود") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    // ---------- ٢) الوحدة ----------
                     if (!unitsKnown) {
                         // الكمبيوتر مش بيبعت كتلة الوحدات (نسخة قديمة): منخمّنش، ونسجّل بالقطعة ونقول للمستخدم يحدّث
                         CCard {
@@ -235,7 +238,7 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                             )
                         }
                     } else if (unitChoices.size > 1) {
-                        Text("الوحدة", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        SectionTitle("الوحدة")
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             unitChoices.forEach { k ->
                                 BigTextButton(
@@ -248,62 +251,96 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                         }
                     } else {
                         Text(
-                            "المحل مفعّل «قطعة» بس. الوحدات بتتظبط من الكمبيوتر (إعدادات النشاط)، والموبايل بيعرض اللي مفعّل هناك.",
+                            "المحل مفعّل «قطعة» بس. الوحدات بتتظبط من الكمبيوتر، والموبايل بيعرض اللي مفعّل هناك.",
                             fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+
+                    // ---------- ٣) المخزون: الكمية + مكانها ----------
+                    SectionTitle("المخزون")
+                    OutlinedTextField(
+                        value = qty, onValueChange = { qty = it }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = if (measured) KeyboardType.Decimal else KeyboardType.Number,
+                            imeAction = ImeAction.Next,
+                        ),
+                        label = { Text(if (measured) "الكمية بال$unitLabel" else if (boxed && inBoxes) "عدد العلب" else "العدد بالقطع") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (warehouseAvailable) {
+                        Text("الكمية دي رايحة فين؟", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BigTextButton("المحل", onClick = { place = "shop" }, filled = place == "shop", modifier = Modifier.weight(1f))
+                            BigTextButton("المخزن", onClick = { place = "warehouse" }, filled = place == "warehouse", modifier = Modifier.weight(1f))
+                        }
+                    }
+
+                    // ---------- ٤) الأسعار ----------
+                    SectionTitle("الأسعار")
+                    OutlinedTextField(
+                        value = sell, onValueChange = { sell = it }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        label = { Text(if (measured) "سعر البيع لل$unitLabel" else "سعر البيع للقطعة") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = buy, onValueChange = { buy = it }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                        keyboardActions = KeyboardActions(onDone = { saveNew() }),
+                        label = { Text(if (measured) "سعر الشراء لل$unitLabel" else "سعر الشراء للقطعة") },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    // ---------- ٥) العلبة/الكرتونة: اختياري، وبيتفتح بس ----------
                     if (!measured) {
-                        BigTextButton(if (packed) "له علبة / كرتونة ✓" else "له علبة / كرتونة؟", onClick = { packed = !packed; if (!packed) inBoxes = false }, filled = packed, modifier = Modifier.fillMaxWidth())
+                        SectionTitle("العلبة / الكرتونة (اختياري)")
+                        BigTextButton(
+                            if (packed) "له علبة / كرتونة ✓" else "له علبة / كرتونة؟",
+                            onClick = { packed = !packed; if (!packed) inBoxes = false },
+                            filled = packed,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                         if (packed) {
+                            OutlinedTextField(
+                                value = boxQ, onValueChange = { boxQ = it }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                label = { Text("عدد القطع في العلبة") }, modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = boxSell, onValueChange = { boxSell = it }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                label = { Text("سعر بيع العلبة") }, modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = boxBuy, onValueChange = { boxBuy = it }, singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                                label = { Text("سعر شراء العلبة") }, modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text("العدد فوق مكتوب إزاي؟", fontSize = 15.sp, fontWeight = FontWeight.Bold)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedTextField(
-                                    value = boxQ, onValueChange = { boxQ = it }, singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                                    label = { Text("قطع في العلبة") }, modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = boxSell, onValueChange = { boxSell = it }, singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                                    label = { Text("بيع العلبة") }, modifier = Modifier.weight(1f),
-                                )
-                                OutlinedTextField(
-                                    value = boxBuy, onValueChange = { boxBuy = it }, singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                                    label = { Text("شراء العلبة") }, modifier = Modifier.weight(1f),
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                BigTextButton("العدد بالقطع", onClick = { inBoxes = false }, filled = !inBoxes, modifier = Modifier.weight(1f))
-                                BigTextButton("العدد بالعلب", onClick = { inBoxes = true }, filled = inBoxes, modifier = Modifier.weight(1f))
+                                BigTextButton("بالقطع", onClick = { inBoxes = false }, filled = !inBoxes, modifier = Modifier.weight(1f))
+                                BigTextButton("بالعلب", onClick = { inBoxes = true }, filled = inBoxes, modifier = Modifier.weight(1f))
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+
+                    // ---------- ٦) كود الميزان: للوزن/القياس بس ----------
+                    if (measured) {
+                        SectionTitle("كود الميزان")
                         OutlinedTextField(
-                            value = qty, onValueChange = { qty = it }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = if (measured) KeyboardType.Decimal else KeyboardType.Number,
-                                imeAction = ImeAction.Next,
-                            ),
-                            label = { Text(if (measured) "الكمية ($unitLabel)" else if (packed && inBoxes) "عدد العلب" else "العدد") },
-                            modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = sell, onValueChange = { sell = it }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
-                            label = { Text(if (measured) "سعر ال$unitLabel" else "البيع") }, modifier = Modifier.weight(1f),
-                        )
-                        OutlinedTextField(
-                            value = buy, onValueChange = { buy = it }, singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = if (measured) ImeAction.Next else ImeAction.Done),
+                            value = plu, onValueChange = { plu = it }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(onDone = { saveNew() }),
-                            label = { Text(if (measured) "شراء ال$unitLabel" else "الشراء") }, modifier = Modifier.weight(1f),
+                            label = { Text("كود الميزان (٥ أرقام)") },
+                            supportingText = { Text("اختياري — للأصناف اللي بتتباع بباركود الميزان", fontSize = 12.sp) },
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
+
                     // الوحدة الكبيرة للعرض، والرقم اللي هيتبعت لكاشيرك بالوحدة الأساسية
                     if (qtyNum != null) {
                         val boxes = boxQ.trim().toIntOrNull()
-                        val pieces = if (packed && !measured && inBoxes && baseQty != null && boxes != null) baseQty * boxes else baseQty
+                        val pieces = if (boxed && inBoxes && baseQty != null && boxes != null) baseQty * boxes else baseQty
                         if (pieces != null) {
                             Text(
                                 "هتتبعت لكاشيرك: ${fmtQty(pieces.toDouble())} $baseLabel" +
@@ -316,12 +353,6 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
                             Text("القطعة بتتبعت رقم صحيح", fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
                         }
                     }
-                    if (measured) OutlinedTextField(
-                        value = plu, onValueChange = { plu = it }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { saveNew() }),
-                        label = { Text("كود الميزان (٥ أرقام، اختياري)") }, modifier = Modifier.fillMaxWidth(),
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BigTextButton("تخطي", onClick = { reset() }, filled = false, modifier = Modifier.weight(1f))
                         BigTextButton(if (busy) "بيحفظ…" else "حفظ", onClick = { saveNew() }, modifier = Modifier.weight(1f))
@@ -330,4 +361,10 @@ fun ScanRegisterScreen(state: AppState, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** عنوان مجموعة في النموذج: سطر واحد واضح يفصل الأقسام عن بعض. */
+@Composable
+private fun SectionTitle(t: String) {
+    Text(t, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = BrandOrange, modifier = Modifier.padding(top = 4.dp))
 }
