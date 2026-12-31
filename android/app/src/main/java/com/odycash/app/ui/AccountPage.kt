@@ -148,8 +148,10 @@ internal fun AccountPage(state: AppState, onBack: () -> Unit) {
                 fontSize = 17.sp, fontWeight = FontWeight.Bold,
             )
             if (state.casherkFromCache) {
+                val at = state.casherkLastSyncMs?.let { Calc.formatClock(it) }
                 Text(
-                    "دي بيانات آخر تحديث محفوظ على الموبايل — بيحدّث نفسه في الخلفية دلوقتي.",
+                    if (at != null) "بتشوف بيانات محفوظة من آخر تحديث الساعة $at — بيحدّث نفسه دلوقتي في الخلفية."
+                    else "بتشوف بيانات محفوظة من آخر تحديث — بيحدّث نفسه دلوقتي في الخلفية.",
                     fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
