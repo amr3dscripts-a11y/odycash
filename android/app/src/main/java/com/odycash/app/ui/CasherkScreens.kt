@@ -77,6 +77,7 @@ fun CasherkMode(state: AppState) {
     var openLow by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
     var showCmds by remember { mutableStateOf(false) }
+    var showReview by remember { mutableStateOf(false) }
     val sum = state.casherk
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -91,6 +92,7 @@ fun CasherkMode(state: AppState) {
         when {
             tour.active -> tour.finish()
             state.showAccount -> state.closeAccount()
+            showReview -> showReview = false
             showCmds -> showCmds = false
             showAbout -> showAbout = false
             tab != 0 -> tab = 0
@@ -98,10 +100,20 @@ fun CasherkMode(state: AppState) {
             else -> state.openChooser()
         }
     }
+    // دوسة الفقاعة: شاشة «محتاج مراجعة» على طول
+    androidx.compose.runtime.LaunchedEffect(state.pendingReview) {
+        if (state.pendingReview) {
+            tour.finish(); showAbout = false; showCmds = false; openLow = false
+            showReview = true
+            state.pendingReview = false
+        }
+    }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(lifecycleOwner, state.casherkConnected) {
         if (state.casherkConnected) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+                // أول حاجة: بيانات آخر مزامنة محفوظة على الجهاز — الواجهة تفتح فورًا قبل أي نت.
+                state.hydrateCasherkCache()
                 // استطلاع تلقائي كل ٦٠ ثانية والتطبيق في المقدمة. خفيف: الملخص بيتقرأ عند تغيّر وقت تعديله بس،
                 // وملفات التوريد بتتقرأ من الكاش وما بيتعاد تحميل غير اللي اتغيّر على درايف.
                 state.loadAccountInfo()
@@ -180,7 +192,9 @@ fun CasherkMode(state: AppState) {
             Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, modifier = Modifier.padding(12.dp))
         }
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).tourTarget(tour, "content")) {
-            if (state.showAccount) {
+            if (showReview) {
+                ReviewPage(state, sum, onBack = { showReview = false }, onOpenTab = { t -> showReview = false; openLow = t == 1; tab = t })
+            } else if (state.showAccount) {
                 AccountPage(state, onBack = { state.closeAccount() })
             } else if (showCmds) {
                 CasherkCmds(state) { showCmds = false }
@@ -227,7 +241,7 @@ fun CasherkMode(state: AppState) {
                 val draftN = state.purchaseOrders.count { it.status == "draft" }
                 val countN = (if (state.stocktakeDraft != null) 1 else 0) + state.stocktakes.count { it.status == "submitted" }
                 val badges = listOf(0, lowN, 0, 0, pendN, 0, draftN, countN, 0)
-                casherkTabs.forEachIndexed { i, t -> NavChip(casherkIcons[i], t, selected = !showAbout && !showCmds && tab == i, red = false, badge = badges[i]) { openLow = false; showAbout = false; showCmds = false; tab = i } }
+                casherkTabs.forEachIndexed { i, t -> NavChip(casherkIcons[i], t, selected = !showAbout && !showCmds && tab == i, red = false, badge = badges[i]) { openLow = false; showAbout = false; showCmds = false; showReview = false; tab = i } }
                 // التبويب المختار يبان كامل: لو آخر تبويب، بنلف الشريط للآخر
                 androidx.compose.runtime.LaunchedEffect(tab, showAbout) {
                     if (!showAbout && tab >= casherkTabs.lastIndex) {
@@ -858,6 +872,86 @@ private fun CasherkInvoices(state: com.odycash.app.AppState, sum: CasherkSummary
             }
         }
         }
+    }
+}
+
+/**
+ * شاشة «محتاج مراجعة»: كل اللي مستني قرار في مكان واحد (نواقص / جرد مستني / طلبات توريد مفتوحة)،
+ * وكل قسم بيفتح تابّه. الفقاعة بتفتح على الشاشة دي مباشرة.
+ */
+@Composable
+private fun ReviewPage(
+    state: AppState,
+    sum: CasherkSummary?,
+    onBack: () -> Unit,
+    onOpenTab: (Int) -> Unit,
+) {
+    val low = sum?.lowStock ?: emptyList()
+    val counts = state.stocktakes.filter { it.status == "submitted" }
+    val pos = state.purchaseOrders.filter { it.status != "received" }
+    val total = low.size + counts.size + pos.size
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) { BigTextButton("رجوع", onClick = onBack, filled = false) }
+        CCard {
+            Text(
+                if (total == 0) "مفيش حاجة محتاجة مراجعة" else "محتاج مراجعة ($total)",
+                fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = BrandOrange,
+            )
+            Text(
+                if (total == 0) "كل حاجة متظبطة. لو ظهر أي جديد هتلاقي فقاعة على الشاشة."
+                else "دوس «افتح» جنب أي قسم عشان تروح على شاشته.",
+                fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (low.isNotEmpty()) {
+            CCard {
+                ReviewHeader("نواقص المخزون (${low.size})") { onOpenTab(1) }
+                low.take(30).forEach { it ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(it.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(it.qtyText(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WarnAmber)
+                    }
+                }
+                if (low.size > 30) Text("و${low.size - 30} صنف كمان…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        if (counts.isNotEmpty()) {
+            CCard {
+                ReviewHeader("جرد مستني مراجعة (${counts.size})") { onOpenTab(7) }
+                counts.take(20).forEach { it ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("ورقة ${it.number} · ${it.name}", fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Text(it.statusLabel, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WarnAmber)
+                    }
+                }
+            }
+        }
+        if (pos.isNotEmpty()) {
+            CCard {
+                ReviewHeader("طلبات توريد مفتوحة (${pos.size})") { onOpenTab(6) }
+                pos.take(20).forEach { it ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "طلب ${it.number}" + if (it.supplierName.isBlank()) "" else " · ${it.supplierName}",
+                            fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                        )
+                        Text(it.statusLabel, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WarnAmber)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** سطر عنوان قسم في شاشة «محتاج مراجعة» + زرار فتح شاشته. */
+@Composable
+private fun ReviewHeader(title: String, onOpen: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        BigTextButton("افتح", onClick = onOpen, filled = false)
     }
 }
 

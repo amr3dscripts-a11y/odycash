@@ -147,6 +147,12 @@ internal fun AccountPage(state: AppState, onBack: () -> Unit) {
                 state.casherkLastSyncMs?.let { Calc.formatDateTime(it) } ?: "لسه ما حصلتش",
                 fontSize = 17.sp, fontWeight = FontWeight.Bold,
             )
+            if (state.casherkFromCache) {
+                Text(
+                    "دي بيانات آخر تحديث محفوظ على الموبايل — بيحدّث نفسه في الخلفية دلوقتي.",
+                    fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             state.casherkError?.let {
                 Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.error)
             }

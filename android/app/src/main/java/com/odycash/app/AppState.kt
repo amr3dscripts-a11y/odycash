@@ -20,6 +20,8 @@ import com.odycash.app.core.PoLine
 import com.odycash.app.data.Auth
 import com.odycash.app.data.AlertChecker
 import com.odycash.app.data.CasherkDrive
+import com.odycash.app.data.CasherkCheckWorker
+import com.odycash.app.data.SummaryCache
 import com.odycash.app.core.CasherkParser
 import com.odycash.app.core.CasherkSummary
 import com.odycash.app.core.CountApply
@@ -115,6 +117,13 @@ class AppState(context: Context) {
     var casherkSyncing by mutableStateOf(false)
         private set
 
+    /** دوسة على الفقاعة: افتح شاشة «محتاج مراجعة» (شاشة كاشيرك بتستهلكها وترجّعها false). */
+    var pendingReview by mutableStateOf(false)
+
+    /** البيانات المعروضة دي من الكاش المحفوظ على الجهاز ولسه ما اتزامنتش من درايف في الجلسة دي. */
+    var casherkFromCache by mutableStateOf(false)
+        private set
+
     val configured: Boolean get() = auth != null
 
     /** وضع التطبيق: "casherk" (آخر اختيار متحفوظ)، وفاضي لو لسه ما اتختارش. */
@@ -129,6 +138,15 @@ class AppState(context: Context) {
         appContext.getSharedPreferences("shopinfo", android.content.Context.MODE_PRIVATE).edit().putString("app_mode", m).apply()
     }
     fun openChooser() { showChooser = true }
+
+    /**
+     * دوسة على الفقاعة/الإشعار: نفتح شاشة «محتاج مراجعة» فورًا.
+     * من غيّرش وضع التطبيق المحفوظ — بس بنعدّي شاشة اختيار الوضع.
+     */
+    fun openReviewFromNotification() {
+        pendingReview = true
+        showChooser = false
+    }
 
     var connected by mutableStateOf(auth?.isConnected == true)
         private set
@@ -301,6 +319,12 @@ class AppState(context: Context) {
     private var nsStamps = emptyMap<String, String>()
     private var nsCache = emptyMap<String, NewSupplierRequest>()
 
+    /** نصوص الملفات زي ما نزلت من درايف — بتحفظ على الجهاز عشان الفتحة الجاية ما تنزّلهاش تاني. */
+    private val rawTexts = mutableMapOf<String, String>()
+    private var summaryRaw: String? = null
+    private var summaryId = ""
+    private var cacheHydrated = false
+
     /** يفتح صفحة جوجل لربط كاشيرك (حساب جوجل نفسه أو غيره) ثم يحمّل البيانات. */
     suspend fun connectCasherk(context: Context) {
         val a = casherkAuth ?: run {
@@ -348,7 +372,94 @@ class AppState(context: Context) {
         casherkPhoto = null
         casherkPhotoUrl = ""
         casherkLastSyncMs = null
+        rawTexts.clear()
+        summaryRaw = null
+        summaryId = ""
+        cacheHydrated = false
+        casherkFromCache = false
+        SummaryCache.clear(appContext)
         casherkBusy = false
+    }
+
+    /**
+     * يفتح الواجهة فورًا بآخر مزامنة محفوظة على الجهاز، قبل أي نت من درايف.
+     * قبل كده: كل فتحة بعد ما أندرويد يقتل التطبيق كانت بتنزّل لحد ١٨١ ملف من درايف
+     * (الملخص + ٦٠ أمر شراء + ٤٠ جرد + ٤٠ صنف + ٤٠ مورد) = ١–٢.٥ دقيقة على نت موبايل.
+     * دلوقتي: قراءة ملف واحد من الجهاز وتفكيكه = مللي ثواني، والمزامنة بعدها بتستبدل لو في جديد.
+     */
+    suspend fun hydrateCasherkCache() {
+        if (cacheHydrated || !casherkConnected) return
+        cacheHydrated = true
+        val t0 = System.currentTimeMillis()
+        val snap = withContext(Dispatchers.IO) { SummaryCache.load(appContext) } ?: return
+        val parsed = withContext(Dispatchers.IO) {
+            runCatching {
+                val sum = snap.summary?.let { e ->
+                    CasherkParser.parse(e.text)?.let { p ->
+                        if (p.generatedAtMs == null) p.copy(generatedAtMs = CasherkParser.parseTime(e.modifiedTime)) else p
+                    }
+                }
+                CacheParsed(
+                    sum = sum,
+                    pos = snap.po.mapNotNull { e -> PurchaseOrder.parse(e.text, e.id) },
+                    counts = snap.counts.mapNotNull { e -> StocktakeCount.parse(e.text)?.copy(driveId = e.id) },
+                    nis = snap.items.mapNotNull { e -> NewItemRequest.parse(e.text)?.copy(driveId = e.id) },
+                    sups = snap.suppliers.mapNotNull { e -> NewSupplierRequest.parse(e.text)?.copy(driveId = e.id) },
+                )
+            }.getOrNull()
+        } ?: return
+        casherk = parsed.sum
+        casherkSummaryTime = snap.summary?.modifiedTime ?: ""
+        summaryRaw = snap.summary?.text
+        summaryId = snap.summary?.id ?: ""
+        purchaseOrders = parsed.pos.sortedByDescending { it.updatedAt }
+        stocktakes = parsed.counts.sortedByDescending { it.updatedAt }
+        newItems = parsed.nis.sortedByDescending { it.updatedAt }
+        newSuppliers = parsed.sups.sortedByDescending { it.createdAt }
+        poStamps = snap.po.associate { it.id to it.modifiedTime }
+        poCache = parsed.pos.associateBy { it.id }
+        countStamps = snap.counts.associate { it.id to it.modifiedTime }
+        countCache = parsed.counts.mapNotNull { c -> c.driveId?.let { it to c } }.toMap()
+        niStamps = snap.items.associate { it.id to it.modifiedTime }
+        niCache = parsed.nis.mapNotNull { n -> n.driveId?.let { it to n } }.toMap()
+        nsStamps = snap.suppliers.associate { it.id to it.modifiedTime }
+        nsCache = parsed.sups.mapNotNull { n -> n.driveId?.let { it to n } }.toMap()
+        rawTexts.clear()
+        snap.all.forEach { rawTexts[it.id] = it.text }
+        casherkLastSyncMs = snap.savedAt.takeIf { it > 0 }
+        casherkFromCache = true
+        android.util.Log.i(
+            "OdyTiming",
+            "فتح من الكاش: ${System.currentTimeMillis() - t0} مللي، ${snap.all.size} ملف، ${snap.totalChars} حرف",
+        )
+    }
+
+    /** بيانات الكاش بعد تفكيكها (نوع داخلي صغير عشان الدالة تفضل مقروءة). */
+    private data class CacheParsed(
+        val sum: CasherkSummary?,
+        val pos: List<PurchaseOrder>,
+        val counts: List<StocktakeCount>,
+        val nis: List<NewItemRequest>,
+        val sups: List<NewSupplierRequest>,
+    )
+
+    /** يحفظ اللقطة الحالية على الجهاز (نصوص الملفات + بصمات modifiedTime) عشان الفتحة الجاية تبقى فورية. */
+    private suspend fun saveCasherkCache(savedAt: Long) {
+        val keep = poStamps.keys + countStamps.keys + niStamps.keys + nsStamps.keys
+        rawTexts.keys.retainAll(keep)
+        fun entries(stamps: Map<String, String>) = stamps.keys.mapNotNull { id ->
+            rawTexts[id]?.let { SummaryCache.Entry(id, stamps[id] ?: "", it) }
+        }
+        val snap = SummaryCache.Snapshot(
+            savedAt = savedAt,
+            summary = summaryRaw?.let { SummaryCache.Entry(summaryId, casherkSummaryTime, it) },
+            po = entries(poStamps),
+            counts = entries(countStamps),
+            items = entries(niStamps),
+            suppliers = entries(nsStamps),
+        )
+        val ok = withContext(Dispatchers.IO) { SummaryCache.save(appContext, snap) }
+        android.util.Log.i("OdyTiming", "حفظ الكاش: ${snap.all.size} ملف، ${snap.totalChars} حرف، نجح=$ok")
     }
 
     /** يحدّث ملخص كاشيرك وطلبات التوريد. فشله ما بيعطّلش باقي الشاشات. */
@@ -356,6 +467,8 @@ class AppState(context: Context) {
         val d = casherkDrive ?: return
         if (!casherkConnected || casherkRunning) return
         casherkRunning = true
+        val t0 = System.currentTimeMillis()
+        var downloads = 0
         try {
         if (pendingCountActions.isEmpty()) loadPendingCounts()
         val res = withContext(Dispatchers.IO) {
@@ -366,8 +479,14 @@ class AppState(context: Context) {
                 if (f == null) {
                     sum = null
                     time = ""
+                    summaryRaw = null
+                    summaryId = ""
                 } else if (f.modifiedTime != casherkSummaryTime || sum == null) {
-                    val parsed = CasherkParser.parse(d.readText(f.id))
+                    val text = d.readText(f.id)
+                    downloads++
+                    summaryRaw = text
+                    summaryId = f.id
+                    val parsed = CasherkParser.parse(text)
                     // وقت التحديث: من الملف نفسه، وإلا من وقت تعديل الملف على درايف
                     sum = if (parsed != null && parsed.generatedAtMs == null) parsed.copy(generatedAtMs = CasherkParser.parseTime(f.modifiedTime)) else parsed
                     time = f.modifiedTime
@@ -381,7 +500,10 @@ class AppState(context: Context) {
                     val cached = cache[r.id]
                     if (cached != null && stamps[r.id] == r.modifiedTime) cached
                     else {
-                        val parsed = PurchaseOrder.parse(d.readText(r.id), r.id)
+                        val text = d.readText(r.id)
+                        downloads++
+                        rawTexts[r.id] = text
+                        val parsed = PurchaseOrder.parse(text, r.id)
                         if (parsed != null) { cache[r.id] = parsed; stamps[r.id] = r.modifiedTime }
                         parsed
                     }
@@ -397,7 +519,10 @@ class AppState(context: Context) {
                     val cached = cCache[r.id]
                     if (cached != null && cStamps[r.id] == r.modifiedTime) cached
                     else {
-                        val parsed = StocktakeCount.parse(d.readText(r.id))
+                        val text = d.readText(r.id)
+                        downloads++
+                        rawTexts[r.id] = text
+                        val parsed = StocktakeCount.parse(text)
                         if (parsed != null) {
                             val withId = parsed.copy(driveId = r.id)
                             cCache[r.id] = withId; cStamps[r.id] = r.modifiedTime
@@ -416,7 +541,10 @@ class AppState(context: Context) {
                     val cached = nCache[r.id]
                     if (cached != null && nStamps[r.id] == r.modifiedTime) cached
                     else {
-                        val parsed = NewItemRequest.parse(d.readText(r.id))
+                        val text = d.readText(r.id)
+                        downloads++
+                        rawTexts[r.id] = text
+                        val parsed = NewItemRequest.parse(text)
                         if (parsed != null) {
                             val withId = parsed.copy(driveId = r.id)
                             nCache[r.id] = withId; nStamps[r.id] = r.modifiedTime
@@ -435,7 +563,10 @@ class AppState(context: Context) {
                     val cached = sCache[r.id]
                     if (cached != null && sStamps[r.id] == r.modifiedTime) cached
                     else {
-                        val parsed = NewSupplierRequest.parse(d.readText(r.id))
+                        val text = d.readText(r.id)
+                        downloads++
+                        rawTexts[r.id] = text
+                        val parsed = NewSupplierRequest.parse(text)
                         if (parsed != null) {
                             val withId = parsed.copy(driveId = r.id)
                             sCache[r.id] = withId; sStamps[r.id] = r.modifiedTime
@@ -457,6 +588,15 @@ class AppState(context: Context) {
             newSuppliers = snap.sups.sortedByDescending { it.createdAt }
             casherkError = null
             casherkLastSyncMs = System.currentTimeMillis()
+            casherkFromCache = false
+            android.util.Log.i(
+                "OdyTiming",
+                "مزامنة كاملة: ${System.currentTimeMillis() - t0} مللي، تنزيل $downloads ملف",
+            )
+            // حفظ اللقطة على الجهاز: أول فتحة جاية تبقى فورية من غير ما تنزّل الـ١٨١ ملف تاني
+            runCatching { saveCasherkCache(casherkLastSyncMs ?: System.currentTimeMillis()) }
+            // الفحص في الخلفية (كل ساعة) بيحدّث نفس الكاش — بيتظبط مرة واحدة بعد أول مزامنة ناجحة
+            runCatching { CasherkCheckWorker.ensureScheduled(appContext) }
             // إشعار بأي جديد (جرد مستني / نواقص / توريد) مقارنة بآخر ما شُوف
             val low = snap.sum?.lowStock ?: emptyList()
             AlertChecker.checkAndNotify(appContext, AlertChecker.Baseline(
@@ -468,6 +608,7 @@ class AppState(context: Context) {
             ))
         }.onFailure { e ->
             casherkError = if (e is java.io.IOException) "تعذّر تحديث بيانات Odycash. اتأكد من الإنترنت." else (e.message ?: "تعذّر تحديث بيانات Odycash")
+            android.util.Log.i("OdyTiming", "فشل المزامنة بعد ${System.currentTimeMillis() - t0} مللي: ${e.message}")
         }
         refreshCmdState()
         } finally {

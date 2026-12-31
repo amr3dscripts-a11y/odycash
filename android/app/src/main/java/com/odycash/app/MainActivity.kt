@@ -77,6 +77,17 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) hideSystemBars()
     }
 
+    /** مرجع الحالة: الإشعار وهو التطبيق مفتوح بيوصل من onNewIntent مش من onCreate. */
+    private var appState: AppState? = null
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(com.odycash.app.data.AlertChecker.EXTRA_REVIEW, false)) {
+            appState?.openReviewFromNotification()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lock.onCreate()
@@ -93,6 +104,11 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         hideSystemBars()
         val state = AppState(this)
+        appState = state
+        // دوسة على الفقاعة/الإشعار بتيجي مع extra بيفتح شاشة «محتاج مراجعة»
+        if (intent?.getBooleanExtra(com.odycash.app.data.AlertChecker.EXTRA_REVIEW, false) == true) {
+            state.openReviewFromNotification()
+        }
         // فحص صامت على تحديث جديد وقت الفتح
         state.updater.auto()
         // ولما يرجع من الـ Recent من غير ما يتقفل: نفس الفحص بحد أقصى مرة كل 30 دقيقة

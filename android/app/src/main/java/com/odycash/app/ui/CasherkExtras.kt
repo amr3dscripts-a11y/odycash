@@ -173,7 +173,7 @@ fun CasherkAbout(state: AppState, sum: CasherkSummary?, onReplayTour: () -> Unit
                 Column(Modifier.weight(1f)) {
                     Text("فحص كل ساعة في الخلفية", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                     Text(
-                        "التطبيق يفحص كل ساعة وهو مقفول ويبعت إشعار لو في جديد. البطارية ممكن تأخّر الفحص على بعض الموبايلات.",
+                        "التطبيق يفحص كل ساعة وهو مقفول: يبعت إشعار لو في جديد ويحدّث بيانات الموبايل عشان يفتح فورًا. الفحص واحد في الساعة — نت وبطارية بسيطة جدًا.",
                         fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -186,6 +186,22 @@ fun CasherkAbout(state: AppState, sum: CasherkSummary?, onReplayTour: () -> Unit
                     },
                 )
             }
+        }
+        CCard {
+            Text("الإشعارات والبالونات", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "في فقاعة واحدة بس على الشاشة طول ما فيه حاجة محتاجة مراجعتك (نواقص أو جرد أو طلبات توريد)، " +
+                    "وبتطلع بصوت واهتزاز. دوس عليها تفتح على طول شاشة «محتاج مراجعة» — مش الرئيسية.\n" +
+                    "لما تخلص المراجعة الفقاعة بتختفي لوحدها.\n" +
+                    "لو الفقاعة مش ظاهرة: الإعدادات ← الإشعارات ← اودي كاش ← اسمح بالبالونات (Bubbles).",
+                fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            BigTextButton(
+                "افتح إعدادات إشعارات التطبيق",
+                onClick = { openNotificationSettings(context) },
+                filled = false,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
         LockSettingsCard()
         UpdateCheckCard(state.updater)
@@ -559,5 +575,18 @@ private fun CustomerCard(c: CCustomer, onClose: () -> Unit) {
             val ok = BarcodeImage.shareToWhatsApp(context, c.name, c.barcode, chosen)
             if (!ok) Toast.makeText(context, "تعذّر الإرسال — راجع الرقم وحاول تاني", Toast.LENGTH_LONG).show()
         }
+    }
+}
+
+/** يفتح شاشة إشعارات التطبيق (فيها مفتاح البالونات). */
+private fun openNotificationSettings(context: android.content.Context) {
+    val tries = listOf(
+        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName),
+        android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+            .setData(android.net.Uri.parse("package:${context.packageName}")),
+    )
+    for (i in tries) {
+        if (runCatching { context.startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
     }
 }
