@@ -78,4 +78,48 @@ class AlertPolicyTest {
         assertEquals(3, alerts.size)
         assertEquals(setOf(AlertChecker.REVIEW_ID), alerts.map { it.notifId }.toSet())
     }
+
+    // ---- قرار نشر الإشعار (السبب اللي خلّى الفقاعة متظهرش عند عمرو) ----
+
+    @Test
+    fun firstRunWithExistingReviewPostsInsteadOfStayingSilent() {
+        // أول تشغيل بعد التثبيت: مفيش تغيير (مفيش أساس قديم) ومفيش إشعار معروض → لازم ينشر
+        assertEquals(
+            AlertChecker.Action.POST,
+            AlertChecker.decide(hasReview = true, changed = false, showing = false, postedHash = null, hash = "3/1/0"),
+        )
+    }
+
+    @Test
+    fun alreadyShowingIsNotRePosted() {
+        assertEquals(
+            AlertChecker.Action.NONE,
+            AlertChecker.decide(hasReview = true, changed = false, showing = true, postedHash = "3/1/0", hash = "3/1/0"),
+        )
+    }
+
+    @Test
+    fun newChangePostsAgain() {
+        assertEquals(
+            AlertChecker.Action.POST,
+            AlertChecker.decide(hasReview = true, changed = true, showing = true, postedHash = "3/1/0", hash = "4/1/0"),
+        )
+    }
+
+    @Test
+    fun dismissedSameContentStaysRespectful() {
+        // المستخدم شال الإشعار بنفسه ولسه ما فيش جديد → منزعجوش
+        assertEquals(
+            AlertChecker.Action.NONE,
+            AlertChecker.decide(hasReview = true, changed = false, showing = false, postedHash = "3/1/0", hash = "3/1/0"),
+        )
+    }
+
+    @Test
+    fun nothingToReviewMeansNoNotification() {
+        assertEquals(
+            AlertChecker.Action.NONE,
+            AlertChecker.decide(hasReview = false, changed = true, showing = false, postedHash = null, hash = "0/0/0"),
+        )
+    }
 }

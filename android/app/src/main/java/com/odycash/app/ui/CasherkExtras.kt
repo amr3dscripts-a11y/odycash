@@ -196,6 +196,29 @@ fun CasherkAbout(state: AppState, sum: CasherkSummary?, onReplayTour: () -> Unit
                     "لو الفقاعة مش ظاهرة: الإعدادات ← الإشعارات ← اودي كاش ← اسمح بالبالونات (Bubbles).",
                 fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            if (com.odycash.app.data.AlertChecker.notificationsBlocked(context)) {
+                Text(
+                    "الإشعارات مقفولة للتطبيق دلوقتي — الفقاعة مش هتظهر غير لما تسمح بالإشعارات.",
+                    fontSize = 14.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error,
+                )
+            }
+            BigTextButton(
+                "جرّب الإشعار والفقاعة دلوقتي",
+                onClick = {
+                    com.odycash.app.data.AlertChecker.postTest(
+                        context,
+                        com.odycash.app.data.AlertChecker.Review(
+                            lowCount = sum?.lowStock?.size ?: 0,
+                            stocktakeCount = state.stocktakes.count { it.status == "submitted" },
+                            poOpenCount = state.purchaseOrders.count { it.status != "received" },
+                            lowNames = sum?.lowStock?.map { it.name } ?: emptyList(),
+                        ),
+                    )
+                    android.widget.Toast.makeText(context, "اتبعت إشعار تجربة — بص على الفقاعة", android.widget.Toast.LENGTH_SHORT).show()
+                },
+                filled = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
             BigTextButton(
                 "افتح إعدادات إشعارات التطبيق",
                 onClick = { openNotificationSettings(context) },

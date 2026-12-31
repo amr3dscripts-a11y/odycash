@@ -62,7 +62,8 @@ object AlertChecker {
     const val REVIEW_ID = 4100
 
     private const val PREF_KEY = "alert_baseline"
-    private const val PREF_DISMISSED = "alert_dismissed_hash"
+    /** بصمة آخر إشعار اتعرض فعليًا (عشان نحترم إن المستخدم شاله). */
+    private const val PREF_POSTED = "alert_posted_hash"
 
     /** اللي بنقارن عليه: أوراق مستنية، أصناف ناقصة (بالاسم للعرض)، وحالات طلبات التوريد. */
     data class Baseline(
@@ -206,6 +207,33 @@ object AlertChecker {
         Build.VERSION.SDK_INT < 33 ||
             context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** الإشعارات مقفولة للتطبيق (من النظام أو من القناة) — بنقولها للمستخدم بدل ما يفضل يستنى فقاعة مش جاية. */
+    fun notificationsBlocked(context: Context): Boolean {
+        if (!canNotify(context)) return true
+        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!mgr.areNotificationsEnabled()) return true
+        val ch = mgr.getNotificationChannel(CHANNEL_ID)
+        return ch != null && ch.importance == NotificationManager.IMPORTANCE_NONE
+    }
+
+    /** قرار النشر — نقي عشان يتختبر: نعرض؟ ولا ساكت؟ */
+    enum class Action { NONE, POST }
+
+    /**
+     * [changed] فيه جديد؟ [showing] الإشعار معروض دلوقتي؟ [postedHash] بصمة آخر إشعار اتعرض.
+     *
+     * القاعدة اللي اتصلحت (سبب إن الفقاعة مظهرتش عند عمرو): الإشعار بيتعرض **أول ما يبقى
+     * فيه حاجة محتاجة مراجعة**، مش بس لما يحصل تغيير. قبل كده كان أول تشغيل بعد التثبيت
+     * بيسجّل «اتشالت» وما يبعتش حاجة خالص لحد ما الأرقام تتغيّر.
+     */
+    fun decide(hasReview: Boolean, changed: Boolean, showing: Boolean, postedHash: String?, hash: String): Action {
+        if (!hasReview) return Action.NONE
+        if (changed) return Action.POST          // فيه جديد: اعرض وصوّت
+        if (showing) return Action.NONE          // معروض ولسه ما اتغيّرش: منزعجش تاني
+        if (postedHash == hash) return Action.NONE   // اتعرض قبل كده والمستخدم شاله: نحترمه لحد ما يحصل جديد
+        return Action.POST                        // أول مرة (تثبيت جديد) أو بعد ما الأرقام رجعت: اعرض
+    }
+
     /**
      * بيقارن باللي اتشاف قبل كده، ويحدّث **الإشعار الواحد** اللي فيه كل حاجة محتاجة مراجعة.
      * بيشتغل من التطبيق وهو مفتوح ومن فحص الخلفية.
@@ -222,20 +250,30 @@ object AlertChecker {
         if (review.empty) {
             // خلصت المراجعة: الإشعار والفقاعة بيتشالوا
             runCatching { mgr.cancel(REVIEW_ID) }
-            prefs.edit().remove(PREF_DISMISSED).apply()
+            prefs.edit().remove(PREF_POSTED).apply()
             return
         }
         val hash = reviewHash(review)
         val showing = runCatching {
             mgr.activeNotifications.any { it.id == REVIEW_ID && it.packageName == context.packageName }
         }.getOrDefault(false)
-        if (alerts.isEmpty()) {
-            if (showing) return                              // مفيش جديد والفقاعة موجودة: منزعجش تاني
-            if (prefs.getString(PREF_DISMISSED, null) == hash) return   // المستخدم شالها بنفسه ولسه مفيش جديد
-            prefs.edit().putString(PREF_DISMISSED, hash).apply()
-            return
-        }
-        prefs.edit().remove(PREF_DISMISSED).apply()
+        val action = decide(
+            hasReview = true,
+            changed = alerts.isNotEmpty(),
+            showing = showing,
+            postedHash = prefs.getString(PREF_POSTED, null),
+            hash = hash,
+        )
+        android.util.Log.i("OdyAlerts", "قرار الإشعار: $action (جديد=${alerts.isNotEmpty()} معروض=$showing بصمة=$hash)")
+        if (action == Action.NONE) return
+        prefs.edit().putString(PREF_POSTED, hash).apply()
+        ensureChannel(context)
+        post(context, review, ring = true)
+    }
+
+    /** ينشر الإشعار الواحد (بنفس المعرّف) — بيتنادى من المزامنة ومن زرار التجربة. */
+    fun post(context: Context, review: Review, ring: Boolean) {
+        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureChannel(context)
         val tap = PendingIntent.getActivity(
             context, REVIEW_ID, reviewIntent(context),
@@ -248,17 +286,25 @@ object AlertChecker {
             .setStyle(NotificationCompat.BigTextStyle().bigText(reviewBody(review)))
             .setAutoCancel(true)
             .setContentIntent(tap)
-            .setOnlyAlertOnce(false)          // الصوت يطلع لما يبقى فيه جديد فعلًا
+            .setOnlyAlertOnce(!ring)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
-        // البالونة بتحتاج اختصار مربوط + إذن المستخدم؛ لو أي حاجة منهم ناقصة بنبعت إشعار عادي مشهور.
-        if (policyFor(Kind.LOW_STOCK).bubble && Build.VERSION.SDK_INT >= 29 && shortcutReady(context)) {
+        // البالونة بتحتاج: قناة بتسمح بالبالونات + اختصار ديناميكي مربوط + setShortcutId على الإشعار.
+        val bubbleOk = policyFor(Kind.LOW_STOCK).bubble && Build.VERSION.SDK_INT >= 29 && shortcutReady(context)
+        if (bubbleOk) {
             bubbleFor(context, tap)?.let {
                 b.setShortcutId(SHORTCUT_ID)
                 b.setBubbleMetadata(it)
             }
         }
+        android.util.Log.i("OdyAlerts", "نشر الإشعار: فقاعة=$bubbleOk قناة=$CHANNEL_ID اختصار=$SHORTCUT_ID")
         runCatching { mgr.notify(REVIEW_ID, b.build()) }
+    }
+
+    /** زرار «جرّب الإشعار» في «حول»: ينشر نفس الإشعار فورًا عشان عمرو يتأكد بعينه إن الفقاعة بتظهر. */
+    fun postTest(context: Context, review: Review) {
+        val sample = if (review.empty) Review(lowCount = 2, stocktakeCount = 1, poOpenCount = 0, lowNames = listOf("شاي", "سكر")) else review
+        post(context, sample, ring = true)
     }
 
     /** إلغاء الإشعار/الفقاعة (بيتنادى لما مفيش حاجة محتاجة مراجعة). */
@@ -310,7 +356,11 @@ object AlertChecker {
                 .setLongLived(true)
                 .setCategories(setOf("android.shortcut.conversation"))
                 .build()
-            ShortcutManagerCompat.pushDynamicShortcut(context, sc)
+            val pushed = ShortcutManagerCompat.pushDynamicShortcut(context, sc)
+            val now = ShortcutManagerCompat.getShortcuts(context, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC)
+                ?.any { it.id == SHORTCUT_ID } == true
+            android.util.Log.i("OdyAlerts", "اختصار الفقاعة: push=$pushed موجود=$now")
+            now
         }
     }.getOrDefault(false)
 
