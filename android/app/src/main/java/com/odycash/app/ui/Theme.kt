@@ -146,16 +146,21 @@ val ScrimLight: Color = Color(0x55000000)
 val ScrimMid: Color = Color(0x66000000)
 val ScrimHeavy: Color = Color(0x99000000)
 
-/** الخطوط: Noto Sans Arabic للنص، وNoto Kufi Arabic للعناوين والأرقام. */
-val Body: FontFamily = FontFamily(
-    Font(R.font.noto_sans_arabic_regular, FontWeight.Normal),
-    Font(R.font.noto_sans_arabic_bold, FontWeight.Bold),
+/**
+ * خط التطبيق: Tajawal — مدمج في المشروع (res/font) وبيتحمّل من الجهاز، مش من النت.
+ * خط واحد بأربع أوزان: خط عربي واحد من غير خلط.
+ */
+val Tajawal: FontFamily = FontFamily(
+    Font(R.font.tajawal_regular, FontWeight.Normal),
+    Font(R.font.tajawal_medium, FontWeight.Medium),
+    Font(R.font.tajawal_bold, FontWeight.Bold),
+    Font(R.font.tajawal_extrabold, FontWeight.ExtraBold),
 )
 
-val Head: FontFamily = FontFamily(
-    Font(R.font.noto_kufi_arabic_bold, FontWeight.Bold),
-    Font(R.font.noto_sans_arabic_bold, FontWeight.Normal),
-)
+/** Noto محفوظ كخط احتياطي لو احتاجنا وزن مش موجود في Tajawal. */
+val Body: FontFamily = Tajawal
+
+val Head: FontFamily = Tajawal
 
 /** المقاسات: نفس سلّم ويندوز، بيتضرب في uiScale من نقطة واحدة. */
 object Dim {
@@ -263,6 +268,9 @@ fun OdycashTheme(content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalDensity provides scaled,
             androidx.compose.material3.LocalContentColor provides scheme.onSurface,
+            // التطبيق عربي بالكامل: الاتجاه من اليمين للشمال مفروض من الجذر،
+            // مش معتمد على لغة الجهاز (جهاز بلغة إنجليزي كان بيقلب الشاشة LTR).
+            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Rtl,
         ) { content() }
     }
 }
