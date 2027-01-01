@@ -30,13 +30,13 @@ jobs:
         env:
           CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID || secrets.CASHERK }}
           CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET || secrets.CASHERK2 }}
-        run: ./gradlew test --no-daemon
+        run: gradle test --no-daemon
 
       - name: Build exe
         env:
           CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID || secrets.CASHERK }}
           CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET || secrets.CASHERK2 }}
-        run: ./gradlew packageExe --no-daemon
+        run: gradle packageExe --no-daemon
 
       # بوابة: لو المفاتيح مش مدموجة فعلًا في BuildSecrets.kt، البناء يفشل بدل ما نطلّع exe ميت.
       - name: Guard — Google keys really baked in
