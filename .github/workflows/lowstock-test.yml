@@ -1,0 +1,32 @@
+name: LowStock tests (1.0.22)
+
+# تحقق بس: اختبارات وحدة لتعريف «خلص» و«قرب يخلص». مفيش APK ومفيش نشر.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'wip/lowstock-1.0.22'
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: gradle test --tests "*LowStockTest*"
+        run: |
+          gradle test --no-daemon --tests '*LowStockTest*' 2>&1 | tee lowstock.log
+          echo "=== نتيجة الاختبارات من XML"
+          grep -h "<testsuite " build/test-results/test/*.xml || true
+      - name: ارفع اللوج
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lowstock-test-log
+          path: lowstock.log
+          if-no-files-found: warn
