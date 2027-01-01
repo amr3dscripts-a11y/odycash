@@ -34,7 +34,7 @@ jobs:
           echo "=== نتيجة الاختبارات من XML"
           grep -h "<testsuite " app/build/test-results/testDebugUnitTest/*.xml || true
       - name: ٢) لقطات Paparazzi
-        run: ./gradlew :app:recordPaparazziDebug --tests "com.odycash.app.ui.V2ScreensPaparazziTest" --no-daemon --stacktrace
+        run: ./gradlew :app:recordPaparazziDebug --tests "com.odycash.app.ui.V2ScreensPaparazziTest" --tests "com.odycash.app.ui.V2ScanShotsTest" --no-daemon --stacktrace
       - name: ٣) بناء APK المعاينة
         run: ./gradlew :app:assemblePreview --no-daemon --stacktrace
       - name: ارفع اللقطات والـAPK
