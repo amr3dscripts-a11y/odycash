@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.odycash.app.AppState
+import com.odycash.app.R
 import com.odycash.app.core.CDelivery
 import com.odycash.app.core.CExpense
 import com.odycash.app.core.CInvoice
@@ -76,49 +77,43 @@ private val casherkIcons = listOf("@chart", "@box", "@clock", "@wallet", "@truck
 
 @Composable
 fun CasherkMode(state: AppState) {
-    var tab by remember { mutableIntStateOf(0) }
-    var openLow by remember { mutableStateOf(false) }
-    var showAbout by remember { mutableStateOf(false) }
-    var showCmds by remember { mutableStateOf(false) }
-    var showReview by remember { mutableStateOf(false) }
+    // التنقل الجديد: ٣ تبويبات تحت (النهاردة / المخزون / المزيد)، وكل شاشة قديمة ليها مسار هنا.
+    var route by remember { mutableStateOf("home") }
+    var section by remember { mutableStateOf(StockSection.ITEMS) }
+    var period by remember { mutableStateOf(Period.TODAY) }
     val sum = state.casherk
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    // جولة كاشيرك التعريفية: بتبدأ مرة واحدة بعد أول بيانات، وبتتعاد من صفحة «حول»
     val tour = remember { TourState(context.getSharedPreferences("shopinfo", android.content.Context.MODE_PRIVATE), "tour_done_casherk") }
     val sumReady = sum != null
     androidx.compose.runtime.LaunchedEffect(sumReady) { if (sumReady && !tour.done && !tour.active) tour.start() }
     androidx.compose.runtime.LaunchedEffect(tour.active, tour.index) {
-        if (tour.active) { showAbout = false; tab = TourSteps.casherk[tour.index].tab }
+        if (tour.active) {
+            val t = TourSteps.casherk[tour.index].tab
+            route = routeForLegacyTab(t)
+            if (t == 1) section = StockSection.ITEMS
+        }
     }
     androidx.activity.compose.BackHandler(enabled = true) {
         when {
             tour.active -> tour.finish()
             state.showAccount -> state.closeAccount()
-            showReview -> showReview = false
-            showCmds -> showCmds = false
-            showAbout -> showAbout = false
-            tab != 0 -> tab = 0
-            // مفيش زر «تبديل الوضع» خلاص: زرار الرجوع بيرجّع لصفحة اختيار الوضع بدل ما يقفل التطبيق
-            else -> state.openChooser()
+            route in SUB_ROUTES -> route = if (route in STOCK_SUB_ROUTES) "stock" else "more"
+            route == "stock" && section != StockSection.ITEMS -> section = StockSection.ITEMS
+            route != "home" -> route = "home"
+            else -> if (!state.demo) state.openChooser()
         }
     }
-    // دوسة الفقاعة: شاشة «محتاج مراجعة» على طول
     androidx.compose.runtime.LaunchedEffect(state.pendingReview) {
         if (state.pendingReview) {
-            tour.finish(); showAbout = false; showCmds = false; openLow = false
-            showReview = true
-            state.pendingReview = false
+            tour.finish(); route = "review"; state.pendingReview = false
         }
     }
     val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     androidx.compose.runtime.LaunchedEffect(lifecycleOwner, state.casherkConnected) {
         if (state.casherkConnected) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
-                // أول حاجة: بيانات آخر مزامنة محفوظة على الجهاز — الواجهة تفتح فورًا قبل أي نت.
                 state.hydrateCasherkCache()
-                // استطلاع تلقائي كل ٦٠ ثانية والتطبيق في المقدمة. خفيف: الملخص بيتقرأ عند تغيّر وقت تعديله بس،
-                // وملفات التوريد بتتقرأ من الكاش وما بيتعاد تحميل غير اللي اتغيّر على درايف.
                 state.loadAccountInfo()
                 while (true) {
                     state.refreshCasherk()
@@ -127,138 +122,280 @@ fun CasherkMode(state: AppState) {
             }
         }
     }
+    // العدّاد والبادج وسطر الملخص كلهم من تعريف واحد (StockLevels) — مفيش رقمين متضاربين
+    val outCount = sum?.stock?.let { com.odycash.app.core.StockLevels.outCount(it) } ?: 0
+    val nearLowCount = sum?.stock?.let { com.odycash.app.core.StockLevels.lowCount(it) } ?: 0
+    val lowCount = outCount
+    val pendingCounts = state.stocktakes.count { it.status == "submitted" }
+    val openPos = state.purchaseOrders.count { it.status != "received" }
+    val reviewCount = outCount + nearLowCount + pendingCounts + openPos
+    // بنود كارت «محتاج مراجعة» في الشاشة الرئيسية — من نفس البيانات، مش أرقام مكتوبة
+    val reviewRows = buildList {
+        if (outCount > 0) add("$outCount خلصوا من المخزون")
+        if (nearLowCount > 0) add("$nearLowCount قرب يخلصوا")
+        if (pendingCounts > 0) add(if (pendingCounts == 1) "ورقة جرد مستنية مراجعة" else "$pendingCounts ورق جرد مستنية مراجعة")
+        if (openPos > 0) add(if (openPos == 1) "طلب توريد مفتوح" else "$openPos طلبات توريد مفتوحة")
+    }
+
     Box(Modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize().background(Charcoal)) {
-        Box(Modifier.tourTarget(tour, "cheader")) {
-        // هيدر: سطر الحالة وفيه صورة الحساب على الشمال، وتحته سطر الزراير بكامل عرضه
-        BoxWithConstraints(Modifier.fillMaxWidth().background(CharcoalHeader)) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 8.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp))
-                        .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(BrandOrange, HeroEnd))),
-                    contentAlignment = Alignment.Center,
-                ) { LIcon("store", 24.dp, tint = Color.White) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("اودي كاش", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    FreshnessLine(sum, state.heartbeat)
-                }
-                Spacer(Modifier.width(8.dp))
-                // أيقونات صغيرة في أعلى الهيدر: المزامنة، والمظهر (بيوري الوضع اللي هتتحول له)
-                Box(Modifier.align(Alignment.Top)) {
-                    HeaderIconButton("refresh", "زامن دلوقتي", busy = state.casherkSyncing) {
+        Column(Modifier.fillMaxSize().background(Charcoal)) {
+            // ===== الهيدر =====
+            Box(Modifier.tourTarget(tour, "cheader")) {
+                AppHeader(
+                    sum = sum,
+                    heartbeat = state.heartbeat,
+                    photo = state.casherkPhoto,
+                    preview = state.demo,
+                    syncing = state.casherkSyncing,
+                    reviewCount = reviewCount,
+                    onReview = { route = "review" },
+                    onSync = {
                         scope.launch {
                             state.syncNowCasherk()
                             Toast.makeText(
                                 context,
-                                if (state.casherkError == null) "تمت المزامنة الكاملة من درايف" else "المزامنة ما تمتش — شوف الخطأ اللي فوق",
+                                when {
+                                    state.demo -> "نسخة معاينة: مفيش مزامنة، البيانات تجريبية"
+                                    state.casherkError == null -> "تمت المزامنة الكاملة من درايف"
+                                    else -> "المزامنة ما تمتش — شوف الخطأ اللي فوق"
+                                },
                                 Toast.LENGTH_LONG,
                             ).show()
                         }
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                Box(Modifier.align(Alignment.Top)) {
-                    HeaderIconButton(if (ThemeState.dark) "sun" else "moon", if (ThemeState.dark) "الوضع الفاتح" else "الوضع الغامق") {
-                        ThemeState.toggle()
-                    }
-                }
-                Spacer(Modifier.width(6.dp))
-                // صورة حساب جوجل في أعلى الشمال (آخر عنصر في الصف في RTL، قصاد اللوجو)
-                AccountChip(state.casherkPhoto, Modifier.align(Alignment.Top)) { state.openAccount(); scope.launch { state.loadAccountInfo() } }
-            }
-            // سطر حالة الكمبيوتر بعرض الهيدر كله لوحده، عشان مايتكسّرش تحت الزراير
-            if (state.casherkConnected) {
-                Spacer(Modifier.height(6.dp))
-                WindowsStatusChip(state.heartbeat, System.currentTimeMillis(), Modifier.fillMaxWidth())
-            }
-        }
-        }
-        }
-        if (!state.casherkConnected) {
-            Row(
-                Modifier.fillMaxWidth().background(AmberSoft).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                LIcon("alert", 16.dp, tint = Ink)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    "مش مربوط بجوجل درايف",
-                    fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    },
+                    onTheme = { ThemeState.toggle() },
+                    onAccount = { state.openAccount(); scope.launch { state.loadAccountInfo() } },
                 )
-                TextButton(onClick = { state.openAccount(); scope.launch { state.loadAccountInfo() } }) { Text("اربط", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Ink) }
             }
-        }
-        state.casherkError?.let {
-            Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, modifier = Modifier.padding(12.dp))
-        }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp).tourTarget(tour, "content")) {
-            if (showReview) {
-                ReviewPage(state, sum, onBack = { showReview = false }, onOpenTab = { t -> showReview = false; openLow = t == 1; tab = t })
-            } else if (state.showAccount) {
-                AccountPage(state, onBack = { state.closeAccount() })
-            } else if (showCmds) {
-                CasherkCmds(state) { showCmds = false }
-            } else if (showAbout) {
-                CasherkAbout(state, sum, onReplayTour = { showAbout = false; tour.start() }) { showAbout = false }
-            } else if (tab == 6) {
-                PurchaseOrdersTab(state, sum)
-            } else if (tab == 7) {
-                StocktakeTab(state, sum)
-            } else if (tab == 8) {
-                CustomersTab(state, sum)
-            } else if (sum == null) {
-                EmptyCasherk(state)
-            } else {
-                when (tab) {
-                    0 -> CasherkOverview(sum, state.heartbeat.pcStale(System.currentTimeMillis())) { openLow = true; tab = 1 }
-                    1 -> if (sum.stock.isEmpty()) EmptyLine("مفيش أصناف متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
-                        else CasherkStock(sum, state, openLow)
-                    2 -> if (sum.shifts.isEmpty()) EmptyLine("مفيش ورديات متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
-                        else CasherkShifts(sum.shifts)
-                    3 -> if (sum.expenses.isEmpty()) EmptyLine("مفيش مصروفات متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
-                        else CasherkExpenses(sum.expenses)
-                    4 -> if (sum.deliveries.isEmpty()) EmptyLine("مفيش توصيلات متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
-                        else CasherkDeliveries(sum.deliveries)
-                    else -> if (sum.invoices.isEmpty()) EmptyLine("مفيش فواتير لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
-                        else CasherkInvoices(state, sum)
+            if (!state.casherkConnected) {
+                Row(
+                    Modifier.fillMaxWidth().background(AmberSoft).padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    LIcon("alert", 16.dp, tint = Ink)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        "مش مربوط بجوجل درايف",
+                        fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Ink,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { state.openAccount(); scope.launch { state.loadAccountInfo() } }) { Text("اربط", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = Ink) }
                 }
             }
-        }
+            state.casherkError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, fontSize = 15.sp, modifier = Modifier.padding(12.dp))
+            }
 
-        // شريط التبويبات في آخر الشاشة: نفس التبويب المختار بنفس لونه، والمحتوى فوقه واخد باقي الشاشة
-        val tabRowScroll = rememberScrollState()
-        Column(Modifier.fillMaxWidth()) {
-            HorizontalDivider(color = CardBorder)
-            Box(Modifier.tourTarget(tour, "cchips")) {
-            Row(
-                Modifier.fillMaxWidth().background(CharcoalHeader).horizontalScroll(tabRowScroll)
-                    .padding(horizontal = 12.dp, vertical = 9.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val lowN = sum?.stock?.count { it.lowStock } ?: 0
-                val pendN = sum?.deliveries?.count { it.status == "pending" } ?: 0
-                val draftN = state.purchaseOrders.count { it.status == "draft" }
-                val countN = (if (state.stocktakeDraft != null) 1 else 0) + state.stocktakes.count { it.status == "submitted" }
-                val badges = listOf(0, lowN, 0, 0, pendN, 0, draftN, countN, 0)
-                casherkTabs.forEachIndexed { i, t -> NavChip(casherkIcons[i], t, selected = !showAbout && !showCmds && tab == i, red = false, badge = badges[i]) { openLow = false; showAbout = false; showCmds = false; showReview = false; tab = i } }
-                // التبويب المختار يبان كامل: لو آخر تبويب، بنلف الشريط للآخر
-                androidx.compose.runtime.LaunchedEffect(tab, showAbout) {
-                    if (!showAbout && tab >= casherkTabs.lastIndex) {
-                        androidx.compose.runtime.withFrameNanos { }
-                        tabRowScroll.animateScrollTo(tabRowScroll.maxValue)
+            // ===== المحتوى =====
+            Box(Modifier.weight(1f).fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 6.dp).tourTarget(tour, "content")) {
+                when {
+                    state.showAccount -> AccountPage(state, onBack = { state.closeAccount() })
+                    route == "review" -> ReviewPage(state, sum, onBack = { route = "more" }, onOpenTab = { legacy ->
+                        when (legacy) {
+                            1 -> { route = "stock"; section = StockSection.LOW }
+                            6 -> route = "po"
+                            7 -> route = "stocktake"
+                            else -> route = "home"
+                        }
+                    })
+                    route == "cmds" -> CasherkCmds(state) { route = "more" }
+                    route == "about" -> CasherkAbout(state, sum, onReplayTour = { route = "home"; tour.start() }) { route = "more" }
+                    route == "settings" -> SettingsScreen()
+                    route == "requests" -> SubScreen("طلبات الموبايل", onBack = { route = "stock" }) { MobileRequestsTab(state) }
+                    route == "invoices" -> if (sum == null) EmptyCasherk(state) else SubScreen("الفواتير", onBack = { route = "more" }) { CasherkInvoices(state, sum) }
+                    route == "shifts" -> SubScreen("الورديات", onBack = { route = "more" }) { CasherkShifts(sum?.shifts.orEmpty()) }
+                    route == "expenses" -> SubScreen("المصروفات", onBack = { route = "more" }) { CasherkExpenses(sum?.expenses.orEmpty()) }
+                    route == "deliveries" -> SubScreen("التوصيل", onBack = { route = "more" }) { CasherkDeliveries(sum?.deliveries.orEmpty()) }
+                    route == "customers" -> SubScreen("العملاء", onBack = { route = "more" }) { CustomersTab(state, sum) }
+                    route == "po" -> SubScreen("التوريد", onBack = { route = "stock" }) { PurchaseOrdersTab(state, sum) }
+                    route == "stocktake" -> SubScreen("الجرد", onBack = { route = "stock" }) { StocktakeTab(state, sum) }
+                    route == "home" -> if (sum == null) EmptyCasherk(state) else HomeToday(
+                        sum = sum,
+                        pcText = pcTextFor(state.heartbeat, sum),
+                        pcOk = !state.heartbeat.pcStale(System.currentTimeMillis()),
+                        reviewCount = reviewCount,
+                        reviewRows = reviewRows,
+                        period = period,
+                        onPeriod = { period = it },
+                        onReview = { route = "review" },
+                        onPrimary = { route = "po" },
+                        onNewItem = { route = "stock"; section = StockSection.ITEMS },
+                        onInvoices = { route = "invoices" },
+                    )
+                    route == "stock" -> StockV2(
+                        itemsCount = sum?.stock?.size ?: 0,
+                        outCount = outCount,
+                        lowCount = nearLowCount,
+                        section = section,
+                        onSection = { section = it },
+                    ) {
+                        when (section) {
+                            StockSection.ITEMS, StockSection.LOW -> StockSectionList(state, sum, section == StockSection.LOW)
+                            StockSection.PO -> PurchaseOrdersTab(state, sum)
+                            StockSection.COUNT -> StocktakeTab(state, sum)
+                            StockSection.MOBILE -> MobileRequestsTab(state)
+                        }
+                    }
+                    else -> MoreV2(
+                        preview = state.demo,
+                        accountTitle = if (state.demo) "نسخة معاينة" else if (state.casherkConnected) (state.casherkEmail.ifBlank { "حساب جوجل" }) else "مش مربوط بحساب",
+                        accountSub = if (state.demo) "بيانات تجريبية — مفيش أي اتصال بجوجل" else "الحساب والمزامنة والصلاحيات",
+                        versionText = "الإصدار ${com.odycash.app.BuildConfig.VERSION_NAME}",
+                        reviewCount = reviewCount,
+                        onAccount = { state.openAccount() },
+                        onRoute = { r -> route = r },
+                    )
+                }
+            }
+
+            // ===== شريط التنقل =====
+            Box(Modifier.tourTarget(tour, "cchips").padding(horizontal = 8.dp, vertical = 6.dp)) {
+                V2Nav(
+                    selected = when (route) {
+                        "home" -> V2Tab.HOME
+                        "stock", "po", "stocktake", "requests" -> V2Tab.STOCK
+                        else -> V2Tab.MORE
+                    },
+                    badge = reviewCount,
+                    onSelect = { t ->
+                        section = StockSection.ITEMS
+                        route = when (t) { V2Tab.HOME -> "home"; V2Tab.STOCK -> "stock"; V2Tab.MORE -> "more" }
+                    },
+                )
+            }
+        }
+        TourOverlay(tour, TourSteps.casherk, ready = true)
+    }
+}
+
+/** مسارات الشاشات القديمة اللي بتفتح من «المزيد» أو من شيبس المخزون. */
+private val STOCK_SUB_ROUTES = setOf("po", "stocktake", "requests")
+private val SUB_ROUTES = STOCK_SUB_ROUTES + setOf("invoices", "shifts", "expenses", "deliveries", "customers", "cmds", "about", "settings", "review")
+
+/** خريطة أرقام تبويبات الجولة القديمة على المسارات الجديدة. */
+private fun routeForLegacyTab(t: Int): String = when (t) {
+    1 -> "stock"
+    5 -> "invoices"
+    6 -> "po"
+    7 -> "stocktake"
+    else -> "home"
+}
+
+/** سطر حالة الكمبيوتر في الشاشة الرئيسية. */
+private fun pcTextFor(hb: CasherkHeartbeat?, sum: CasherkSummary?): String {
+    val now = System.currentTimeMillis()
+    val clock = sum?.generatedAtMs?.let { com.odycash.app.core.Calc.formatClock(it) }
+    val hbText = if (hb?.tsMs == null) null else if (hb.pcStale(now)) "الكمبيوتر واقف" else "الكمبيوتر شغّال"
+    return when {
+        hbText != null && clock != null -> "$hbText · آخر تحديث $clock"
+        hbText != null -> hbText
+        clock != null -> "آخر تحديث $clock"
+        else -> "مفيش تحديث لسه"
+    }
+}
+
+/** شاشة داخلية بعنوان وزرار رجوع. */
+@Composable
+private fun SubScreen(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(SurfaceAlt).clickable(onClick = onBack),
+                contentAlignment = Alignment.Center,
+            ) { MIcon(R.drawable.ms_chevron_left, 22.dp, MaterialTheme.colorScheme.onSurface) }
+            Spacer(Modifier.width(10.dp))
+            Text(title, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+        }
+        Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+    }
+}
+
+/** قايمة أصناف المخزون (الكل أو النواقص) مع البحث والإضافة لمسودة التوريد. */
+@Composable
+private fun StockSectionList(state: AppState, sum: CasherkSummary?, lowOnly: Boolean) {
+    if (sum == null) { EmptyLine("لسه مفيش بيانات"); return }
+    var q by remember { mutableStateOf("") }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shown = sum.stock.filter {
+        (!lowOnly || com.odycash.app.core.StockLevels.isOut(it) || com.odycash.app.core.StockLevels.isLow(it)) && (q.isBlank() || it.name.contains(q.trim(), ignoreCase = true) || it.barcode.contains(q.trim()))
+    }
+    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        OutlinedTextField(
+            value = q, onValueChange = { q = it }, singleLine = true,
+            placeholder = { Text("دور على صنف أو باركود", fontSize = 15.sp) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (shown.isEmpty()) EmptyLine("مفيش أصناف تطابق")
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(shown) { i ->
+                StockItemRow(i, showAdd = lowOnly) {
+                    scope.launch {
+                        val (ok, msg) = state.addShortageToDraft(i)
+                        Toast.makeText(context, msg, if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
                     }
                 }
-                Box(Modifier.padding(horizontal = 6.dp).width(1.dp).height(40.dp).background(CardBorder))
-                NavChip("@info", "حول", selected = showAbout, red = false, outlined = true) { showAbout = true; showCmds = false }
-            }
             }
         }
     }
-    TourOverlay(tour, TourSteps.casherk, ready = true)
+}
+
+/** طلبات الموبايل: أصناف وموردين جداد اتبعتوا من الموبايل للكمبيوتر + إرسال طلب جديد. */
+@Composable
+fun MobileRequestsTab(state: AppState) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (state.newItems.isEmpty() && state.newSuppliers.isEmpty()) {
+            Text("مفيش طلبات مبعوتة لسه", fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        state.newItems.take(20).forEach { r ->
+            CCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Pill(r.statusLabel, if (r.status == "added") OkGreen else WarnAmber)
+                }
+                Text("طلب صنف رقم ${r.number} · باركود ${r.barcode.ifBlank { "—" }}", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        state.newSuppliers.take(20).forEach { r ->
+            CCard {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.name, fontSize = 17.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Pill(r.statusLabel, if (r.status == "added") OkGreen else WarnAmber)
+                }
+                Text("مورد جديد · ${r.phone}", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        CCard {
+            Text("طلب صنف جديد", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            NewItemSection(state)
+        }
+        CCard {
+            Text("طلب مورد جديد", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            NewSupplierSection(state)
+        }
+    }
+}
+
+/** المقاس والوضع: نفس توكنات الثيم، من غير شاشة جديدة في الكود القديم. */
+@Composable
+fun SettingsScreen() {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        CCard {
+            Text("الوضع", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                BigTextButton(if (ThemeState.dark) "غامق" else "فاتح", onClick = { ThemeState.toggle() }, modifier = Modifier.weight(1f))
+            }
+            Text("الوضع بيتغيّر من أيقونة الشمس/القمر في الهيدر كمان.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        CCard {
+            Text("مقاس الواجهة", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                BigTextButton("−", onClick = { UiScale.set(UiScale.scale - 0.1f) }, filled = false, modifier = Modifier.weight(1f))
+                Text("${(UiScale.scale * 100).toInt()}%", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                BigTextButton("+", onClick = { UiScale.set(UiScale.scale + 0.1f) }, filled = false, modifier = Modifier.weight(1f))
+            }
+            Text("من ${(UiScale.MIN * 100).toInt()}% لـ ${(UiScale.MAX * 100).toInt()}%.", fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
@@ -292,7 +429,7 @@ private fun EmptyCasherk(state: AppState) {
  * يبقى الأرقام المعروضة مش «حقيقية دلوقتي» — والكلام ده لازم يبان، مش يفضل أخضر «محدّثة».
  */
 @Composable
-private fun FreshnessLine(sum: CasherkSummary?, hb: CasherkHeartbeat?) {
+internal fun FreshnessLine(sum: CasherkSummary?, hb: CasherkHeartbeat?) {
     val now = System.currentTimeMillis()
     val t = sum?.generatedAtMs
     if (t == null) {
@@ -902,7 +1039,7 @@ private fun ReviewPage(
     onBack: () -> Unit,
     onOpenTab: (Int) -> Unit,
 ) {
-    val low = sum?.lowStock ?: emptyList()
+    val low = sum?.stock?.let { com.odycash.app.core.StockLevels.needsAttention(it) } ?: emptyList()
     val counts = state.stocktakes.filter { it.status == "submitted" }
     val pos = state.purchaseOrders.filter { it.status != "received" }
     val total = low.size + counts.size + pos.size
@@ -928,7 +1065,11 @@ private fun ReviewPage(
                 low.take(30).forEach { it ->
                     Row(Modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(it.name, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                        Text(it.qtyText(), fontSize = 13.sp, fontWeight = FontWeight.Bold, color = WarnAmber)
+                        Text(
+                            com.odycash.app.core.StockLevels.label(it) + " · " + it.qtyText(),
+                            fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            color = if (com.odycash.app.core.StockLevels.isOut(it)) DangerRed else WarnAmber,
+                        )
                     }
                 }
                 if (low.size > 30) Text("و${low.size - 30} صنف كمان…", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

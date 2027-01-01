@@ -1,0 +1,56 @@
+name: V2 preview 2 (tests + paparazzi + apk)
+
+# نسخة المعاينة v2 (الباتش الجديد): اختبارات الوحدة الأول، وبعدها اللقطات والـAPK.
+# مفيش نشر ومفيش release ومفيش لمس للـmain.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'wip/v2-preview2'
+    paths:
+      - 'android/**'
+      - '.github/workflows/v2-preview2.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: قبول تراخيص Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+
+      - name: ١) اختبارات الوحدة (:app:testDebugUnitTest)
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee unit-tests.log
+          echo "=== نتيجة الاختبارات من XML"
+          grep -h "<testsuite " app/build/test-results/testDebugUnitTest/*.xml || true
+
+      - name: ٢) لقطات Paparazzi
+        run: ./gradlew :app:recordPaparazziDebug --tests "com.odycash.app.ui.V2ScreensPaparazziTest" --no-daemon --stacktrace
+
+      - name: ٣) بناء APK المعاينة
+        run: ./gradlew :app:assemblePreview --no-daemon --stacktrace
+
+      - name: ارفع اللقطات والـAPK ولوج الاختبارات
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-preview2
+          path: |
+            android/app/src/test/snapshots/images/*.png
+            android/app/build/outputs/apk/preview/*.apk
+            android/unit-tests.log
+            android/app/build/reports/tests/**/*.html
+          if-no-files-found: warn
