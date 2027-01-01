@@ -148,19 +148,27 @@ private fun TopBar(activity: BusinessType, model: AppModel, dark: Boolean, narro
 @Composable
 private fun MobileSyncButton(model: AppModel, onOpenMobile: () -> Unit) {
     val scope = rememberCoroutineScope()
-    if (!GoogleSync.configured) {
-        Pill("ربط الموبايل مش متظبط")
-        return
-    }
-    if (GoogleSync.linked) {
-        Pill(if (GoogleSync.busy) "بيزامن…" else GoogleSync.lastSyncLabel())
+    val text = com.amr3d.odycash.google.syncPillText(
+        configured = GoogleSync.configured,
+        linked = GoogleSync.linked,
+        busy = GoogleSync.busy,
+        lastError = GoogleSync.lastError,
+        lastSyncLabel = GoogleSync.lastSyncLabel(),
+    )
+    // أي حالة سيئة بتبان بلون التحذير: النسخة مش متظبطة، أو آخر محاولة فشلت
+    Pill(text, bad = !GoogleSync.configured || GoogleSync.lastError.isNotBlank())
+    if (GoogleSync.configured && GoogleSync.linked && GoogleSync.accountEmail.isNotBlank()) Pill(GoogleSync.accountEmail)
+    if (GoogleSync.configured && GoogleSync.linked) {
         OutlinedButton(onClick = { scope.launch { GoogleSync.syncNow(model) } }, enabled = !GoogleSync.busy) { Text("استلام من الموبايل") }
     } else {
-        Pill("الموبايل مش مربوط")
+        // الزرار ما بيتخفيش في أي حالة: المستخدم لازم يلاقي حاجة يدوس عليها
         OutlinedButton(onClick = onOpenMobile) { Text("ربط الموبايل") }
     }
 }
 
 @Composable
-fun Pill(t: String) = Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surfaceVariant,
-    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) { Text(t, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 14.sp) }
+fun Pill(t: String, bad: Boolean = false) = Surface(
+    shape = RoundedCornerShape(14.dp),
+    color = if (bad) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+    border = BorderStroke(1.dp, if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.outline),
+) { Text(t, Modifier.padding(horizontal = 12.dp, vertical = 6.dp), fontSize = 14.sp, color = if (bad) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface) }

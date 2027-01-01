@@ -61,6 +61,9 @@ import com.odycash.app.core.Units
 import com.odycash.app.core.CSales
 import com.odycash.app.core.CShift
 import com.odycash.app.core.CasherkSummary
+import com.odycash.app.core.CasherkHeartbeat
+import com.odycash.app.core.ageMinutes
+import com.odycash.app.core.pcStale
 import com.odycash.app.core.fmtEgp
 import com.odycash.app.core.fmtQty
 import androidx.lifecycle.repeatOnLifecycle
@@ -139,7 +142,7 @@ fun CasherkMode(state: AppState) {
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text("اودي كاش", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
-                    FreshnessLine(sum)
+                    FreshnessLine(sum, state.heartbeat)
                 }
                 Spacer(Modifier.width(8.dp))
                 // أيقونات صغيرة في أعلى الهيدر: المزامنة، والمظهر (بيوري الوضع اللي هتتحول له)
@@ -210,7 +213,7 @@ fun CasherkMode(state: AppState) {
                 EmptyCasherk(state)
             } else {
                 when (tab) {
-                    0 -> CasherkOverview(sum) { openLow = true; tab = 1 }
+                    0 -> CasherkOverview(sum, state.heartbeat.pcStale(System.currentTimeMillis())) { openLow = true; tab = 1 }
                     1 -> if (sum.stock.isEmpty()) EmptyLine("مفيش أصناف متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
                         else CasherkStock(sum, state, openLow)
                     2 -> if (sum.shifts.isEmpty()) EmptyLine("مفيش ورديات متسجلة لسه. أول ما Odycash يبعت الملخص هتظهر هنا.")
@@ -283,17 +286,29 @@ private fun EmptyCasherk(state: AppState) {
     }
 }
 
-/** سطر «آخر تحديث من كاشيرك»، وبيحمرّ لو البيانات قديمة (أكتر من 30 دقيقة). */
+/**
+ * سطر «آخر تحديث من كاشيرك».
+ * الحالة بقت من **نبضة الكمبيوتر** مش من وقت بناء الملخص بس: لو ويندوز ساكت أكتر من ١٠ دقايق
+ * يبقى الأرقام المعروضة مش «حقيقية دلوقتي» — والكلام ده لازم يبان، مش يفضل أخضر «محدّثة».
+ */
 @Composable
-private fun FreshnessLine(sum: CasherkSummary?) {
+private fun FreshnessLine(sum: CasherkSummary?, hb: CasherkHeartbeat?) {
+    val now = System.currentTimeMillis()
     val t = sum?.generatedAtMs
     if (t == null) {
         Text("مفيش وقت تحديث", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
-    val stale = System.currentTimeMillis() - t > 30 * 60_000L
-    val col = if (stale) WarnAmber else OkGreen
-    val txt = (if (stale) "قديمة · " else "محدّثة ") + com.odycash.app.core.Calc.formatClock(t)
+    val pcDown = hb.pcStale(now)
+    val ageMin = hb.ageMinutes(now)
+    val old = now - t > 30 * 60_000L
+    val warn = pcDown || old
+    val col = if (warn) WarnAmber else OkGreen
+    val txt = when {
+        pcDown && ageMin != null -> "الكمبيوتر واقف من $ageMin دقيقة · آخر تحديث ${com.odycash.app.core.Calc.formatClock(t)}"
+        old -> "قديمة · " + com.odycash.app.core.Calc.formatClock(t)
+        else -> "محدّثة " + com.odycash.app.core.Calc.formatClock(t)
+    }
     Row(
         Modifier.clip(RoundedCornerShape(20.dp)).background(col.copy(alpha = 0.16f)).padding(horizontal = 10.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -383,7 +398,7 @@ private fun Kv(label: String, value: String, color: Color = Color.Unspecified) {
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun CasherkOverview(s: CasherkSummary, onShowLow: () -> Unit) {
+private fun CasherkOverview(s: CasherkSummary, pcStale: Boolean = false, onShowLow: () -> Unit) {
     val t = s.today
     var range by remember { mutableStateOf<Pair<java.time.LocalDate, java.time.LocalDate>?>(null) }
     var showPeriodPicker by remember { mutableStateOf(false) }
@@ -391,7 +406,8 @@ private fun CasherkOverview(s: CasherkSummary, onShowLow: () -> Unit) {
     val avg = if (days.isEmpty()) 0.0 else days.sumOf { it.sales } / days.size
     val pc = if (avg > 0) Math.round((t.sales / avg - 1) * 100).toInt() else 0
     val low = s.stock.filter { it.lowStock }
-    val stale = (s.generatedAtMs?.let { System.currentTimeMillis() - it > 30 * 60_000L }) ?: false
+    // باهت لو الكمبيوتر واقف (النبضة) أو الملخص نفسه قديم — الرقم «٠» مش لازم يبان حقيقة
+    val stale = pcStale || ((s.generatedAtMs?.let { System.currentTimeMillis() - it > 30 * 60_000L }) ?: false)
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 8.dp)) {
         item {
             Column(

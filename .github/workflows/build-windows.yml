@@ -23,26 +23,32 @@ jobs:
         with:
           gradle-version: '8.10.2'
 
-      # مفاتيح جوجل بتدخل وقت البناء. من غيرها النسخة تطلع بلا ربط (البرنامج بيقول «الربط مش متظبط»).
-      - name: Google client secrets
-        shell: pwsh
-        env:
-          GID: ${{ secrets.CASHERK_CLIENT_ID }}
-          GSEC: ${{ secrets.CASHERK_CLIENT_SECRET }}
-        run: |
-          if ($env:GID -and $env:GSEC) {
-            New-Item -ItemType Directory -Force -Path src/main/resources | Out-Null
-            "clientId=$($env:GID)`nclientSecret=$($env:GSEC)" | Set-Content -Path src/main/resources/google-client.properties -Encoding UTF8
-            Write-Host "Google client added"
-          } else {
-            Write-Host "::warning::CASHERK_CLIENT_ID / CASHERK_CLIENT_SECRET مش متظبطين في secrets — النسخة هتطلع من غير ربط جوجل"
-          }
-
+      # مفاتيح جوجل بتدخل البناء من متغيرات البيئة اللي بيقراها build.gradle.kts (genSecrets → BuildSecrets.kt).
+      # قبل كده كانت بتتكتب في google-client.properties ومحدش كان بيقراه — فالنسخة كانت تطلع بمفاتيح فاضية
+      # وتفشل في تجديد التوكن بعد ساعة وهي ساكتة. الخطوة الأخيرة (Guard) بتمنع تكرار الغلط ده.
       - name: Tests
+        env:
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
         run: ./gradlew test --no-daemon
 
       - name: Build exe
+        env:
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
         run: ./gradlew packageExe --no-daemon
+
+      # بوابة: لو المفاتيح مش مدموجة فعلًا في BuildSecrets.kt، البناء يفشل بدل ما نطلّع exe ميت.
+      - name: Guard — Google keys really baked in
+        shell: pwsh
+        run: |
+          $f = "build/generated/secrets/com/amr3d/odycash/google/BuildSecrets.kt"
+          if (-not (Test-Path $f)) { throw "BuildSecrets.kt اتولدش — البناء اتوقف" }
+          $t = Get-Content $f -Raw
+          if ($t -match 'CLIENT_ID = ""' -or $t -match 'CLIENT_SECRET = ""') {
+            throw "النسخة اتولدت من غير مفاتيح جوجل (CASHERK_CLIENT_ID / CASHERK_CLIENT_SECRET) — exe ميت، البناء اتوقف"
+          }
+          Write-Host "Google keys baked in"
 
       - name: Collect exe
         shell: pwsh

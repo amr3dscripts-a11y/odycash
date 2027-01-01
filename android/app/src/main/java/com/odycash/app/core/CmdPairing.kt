@@ -60,6 +60,19 @@ data class CmdReply(val cmdId: String, val status: String, val reason: String, v
     }
 }
 
+/** عمر آخر نبضة بالدقايق (null لو مفيش نبضة خالص). */
+fun CasherkHeartbeat?.ageMinutes(nowMs: Long): Long? = this?.tsMs?.let { (nowMs - it) / 60_000L }
+
+/**
+ * الكمبيوتر واقف؟ نبضة أقدم من [maxAgeMs] (١٠ دقايق).
+ * ويندوز بيرفع نبضة كل ٦٠ ثانية، فسكوت ١٠ دقايق معناه إن البرنامج مقفول أو الرفع بيفشل.
+ * نبضة مفيش خالص = منقولش «واقف» من غير دليل.
+ */
+fun CasherkHeartbeat?.pcStale(nowMs: Long, maxAgeMs: Long = 10 * 60_000L): Boolean {
+    val t = this?.tsMs ?: return false
+    return nowMs - t > maxAgeMs
+}
+
 /** casherk-heartbeat.json: {schemaVersion "1", ts, version, caps[]}. بيكتبه كاشيرك بس. */
 data class CasherkHeartbeat(val tsMs: Long?, val version: String, val caps: Set<String>) {
     val supportsCmd: Boolean get() = "cmd.v1" in caps

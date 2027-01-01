@@ -28,6 +28,8 @@ object GoogleSync {
     var lastCount by mutableStateOf(0); private set
     /** آخر خطأ مزامنة. فاضي = آخر محاولة نجحت. */
     var lastError by mutableStateOf(""); private set
+    /** إيميل حساب جوجل المربوط (بيتقري مرة واحدة من درايف) — عشان يبان مربوط بأنهي حساب. */
+    var accountEmail by mutableStateOf(""); private set
 
     /** «آخر استلام ١٤:٠٥ · ٣ أصناف» أو «لسه محصلش استلام» — بيتعرض في الشريط العلوي وشاشة الموبايل. */
     fun lastSyncLabel(): String =
@@ -66,7 +68,7 @@ object GoogleSync {
         if (err != null) status = "الربط ماتمش: $err" else syncNow(model)
     }
 
-    fun unlink() { auth?.unlink(); linked = false; status = "اتفك الربط" }
+    fun unlink() { auth?.unlink(); linked = false; status = "اتفك الربط"; accountEmail = "" }
 
     private const val BACKUP = "odycash-backup-"
     var backups by mutableStateOf<List<String>>(emptyList()); private set
@@ -105,6 +107,7 @@ object GoogleSync {
         if (!linked || busy) return
         busy = true; status = "بيزامن…"
         try {
+            if (accountEmail.isBlank()) accountEmail = runCatching { a.aboutEmail() }.getOrDefault("")
             val known = model.data.inbox.map { it.id }.toSet() + model.data.importedIds
             val marks = synchronized(pending) { LinkedHashMap(pending) }
             val snapshot = model.data
@@ -145,6 +148,19 @@ object GoogleSync {
         a.upsert(HEARTBEAT, SummaryBuilder.heartbeat(nowIso, "odycash-0.1.0"))
         return Result(reqs, done)
     }
+}
+
+/**
+ * نص شريط المزامنة — دالة نقية عشان تتختبر. أهم حاجة فيها: **الفشل يبان**.
+ * قبل كده الشريط كان بيعرض «آخر استلام» بس، فنسخة مفاتيح جوجل فيها فاضية كانت بتفشل كل ٦٠ ثانية وهي ساكتة،
+ * والمستخدم يشوف «آخر استلام» قديم ويفتكر إن كل حاجة تمام.
+ */
+internal fun syncPillText(configured: Boolean, linked: Boolean, busy: Boolean, lastError: String, lastSyncLabel: String): String = when {
+    !configured -> "النسخة دي مش متظبطة بمفاتيح جوجل"
+    !linked -> "الموبايل مش مربوط"
+    lastError.isNotBlank() -> "آخر محاولة فشلت: " + lastError.trim().take(60)
+    busy -> "بيزامن…"
+    else -> lastSyncLabel
 }
 
 /**

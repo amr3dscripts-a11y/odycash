@@ -35,6 +35,14 @@ class DriveApi(private val auth: GoogleAuth) {
 
     fun read(id: String): String = send(HttpRequest.newBuilder(URI("https://www.googleapis.com/drive/v3/files/$id?alt=media")).GET())
 
+    /** إيميل الحساب المربوط فعلًا — بيتعرض في الشريط عشان يبان البرنامج مربوط بأنهي حساب. */
+    fun aboutEmail(): String {
+        val o = Json.parseToJsonElement(
+            send(HttpRequest.newBuilder(URI("https://www.googleapis.com/drive/v3/about?fields=user")).GET()),
+        ).jsonObject
+        return o["user"]?.jsonObject?.get("emailAddress")?.jsonPrimitive?.contentOrNull ?: ""
+    }
+
     fun find(name: String): Remote? = list("name='${name.replace("'", "\\'")}' and trashed=false", 1).firstOrNull()
 
     fun update(id: String, json: String) {
