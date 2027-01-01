@@ -22,6 +22,7 @@ import com.odycash.app.data.AlertChecker
 import com.odycash.app.data.CasherkDrive
 import com.odycash.app.data.CasherkCheckWorker
 import com.odycash.app.data.SummaryCache
+import com.odycash.app.data.DemoData
 import com.odycash.app.core.CasherkParser
 import com.odycash.app.core.CasherkSummary
 import com.odycash.app.core.CountApply
@@ -40,11 +41,17 @@ class AppState(context: Context) {
 
     private val appContext = context.applicationContext
 
+    /**
+     * نسخة المعاينة: بتفتح على داتا تجريبية جاهزة، ومفيش أي اتصال بجوجل درايف ولا ربط حساب.
+     * كائنات المصادقة نفسها بتتبني null، فمفيش أي مسار يقدر يقرا أو يكتب على درايف.
+     */
+    val demo: Boolean = BuildConfig.DEMO_DATA
+
     /** التحقق من تحديث التطبيق وتنزيله (قناة odycash-updates). */
     val updater by lazy { com.odycash.app.core.UpdateState(appContext, "odycash") }
     private val clientId: String = appContext.getString(R.string.drive_client_id).trim()
 
-    val auth: Auth? = if (clientId.isBlank()) null else Auth(appContext, clientId, appContext.getString(R.string.drive_client_secret).trim())
+    val auth: Auth? = if (demo || clientId.isBlank()) null else Auth(appContext, clientId, appContext.getString(R.string.drive_client_secret).trim())
     /** معرّف عميل كاشيرك: من متغيرات البيئة لو موجودة، وإلا نفس عميل سطح المكتب اللي في drive_config.xml. */
     private val casherkClientId: String = BuildConfig.CASHERK_CLIENT_ID.trim()
         .ifBlank { appContext.getString(R.string.drive_client_id).trim() }
@@ -57,7 +64,7 @@ class AppState(context: Context) {
         .ifBlank { appContext.getString(R.string.drive_client_secret).trim() }
 
     /** ربط تاني منفصل لكاشيرك: معرّف عميل كاشيرك وصلاحية appdata، وتخزين توكن لوحده. null لو مش متظبط في البيلد. */
-    val casherkAuth: Auth? = if (casherkClientId.isBlank()) null else Auth(
+    val casherkAuth: Auth? = if (demo || casherkClientId.isBlank()) null else Auth(
         appContext, casherkClientId, casherkSecret,
         scope = Auth.SCOPE_APPDATA, prefsName = "auth_casherk",
     )
@@ -84,6 +91,7 @@ class AppState(context: Context) {
 
     /** يقرا إيميل الحساب المربوط وصورته من درايف (لو مربوط). كله أفضل جهد. */
     suspend fun loadAccountInfo() {
+        if (demo) return
         val d = casherkDrive ?: return
         if (!casherkConnected) return
         val prof = withContext(Dispatchers.IO) { runCatching { d.accountProfile() }.getOrNull() }
@@ -231,6 +239,7 @@ class AppState(context: Context) {
      * من غير ربط أو لو كاشيرك مش متصل ما بيتبعتش حاجة (عشان الأمر ما يتقبلش متأخر).
      */
     suspend fun sendCommand(type: String, title: String, build: (cmdId: String, by: String, ts: String) -> org.json.JSONObject): String? {
+        if (demo) return "نسخة معاينة: الأوامر متوقفة."
         loadCmdLog()
         val d = casherkDrive ?: return "ربط Odycash مش متظبط"
         cmdBlockReason()?.let { return it }
@@ -327,6 +336,10 @@ class AppState(context: Context) {
 
     /** يفتح صفحة جوجل لربط كاشيرك (حساب جوجل نفسه أو غيره) ثم يحمّل البيانات. */
     suspend fun connectCasherk(context: Context) {
+        if (demo) {
+            casherkError = "نسخة معاينة: الربط بحساب جوجل متوقف. اللي بتشوفه بيانات تجريبية."
+            return
+        }
         val a = casherkAuth ?: run {
             casherkError = "نسخة التطبيق دي مفيهاش بيانات ربط Odycash (معرّف العميل مش متظبط في البناء). بلّغ عمرو بالرسالة دي."
             return
@@ -349,6 +362,7 @@ class AppState(context: Context) {
 
     /** يفك ربط كاشيرك. */
     suspend fun disconnectCasherk() {
+        if (demo) return
         casherkBusy = true
         try { casherkAuth?.signOut() } finally { casherkBusy = false }
         casherkBusy = true
@@ -388,6 +402,7 @@ class AppState(context: Context) {
      * دلوقتي: قراءة ملف واحد من الجهاز وتفكيكه = مللي ثواني، والمزامنة بعدها بتستبدل لو في جديد.
      */
     suspend fun hydrateCasherkCache() {
+        if (demo) return
         if (cacheHydrated || !casherkConnected) return
         cacheHydrated = true
         val t0 = System.currentTimeMillis()
@@ -464,6 +479,7 @@ class AppState(context: Context) {
 
     /** يحدّث ملخص كاشيرك وطلبات التوريد. فشله ما بيعطّلش باقي الشاشات. */
     suspend fun refreshCasherk() {
+        if (demo) return
         val d = casherkDrive ?: return
         if (!casherkConnected || casherkRunning) return
         casherkRunning = true
@@ -618,6 +634,7 @@ class AppState(context: Context) {
 
     /** فحص الربط بكاشيرك: إيميل الحساب الفعلي + بادئة المفتاح + الصلاحيات + عدد الملفات الظاهرة وأسماءها. */
     suspend fun runCasherkDiag() {
+        if (demo) { casherkDiag = "نسخة معاينة: مفيش اتصال بجوجل درايف."; return }
         val d = casherkDrive ?: return
         if (casherkDiagBusy) return
         casherkDiagBusy = true
@@ -675,6 +692,12 @@ class AppState(context: Context) {
      * يرجع null لو نجح، أو رسالة الخطأ.
      */
     suspend fun submitNewItem(name: String, barcode: String, qty: Double? = null, sellPrice: Double? = null, buyPrice: Double? = null, place: String? = null, extra: com.odycash.app.core.NewItemExtra = com.odycash.app.core.NewItemExtra()): String? {
+        if (demo) {
+            if (name.isBlank()) return "اكتب اسم الصنف الأول"
+            val req = NewItemRequest.new(name, barcode, qty, sellPrice, buyPrice, place, extra)
+            newItems = (listOf(req) + newItems).sortedByDescending { it.updatedAt }
+            return null
+        }
         val d = casherkDrive ?: return "ربط Odycash مش متظبط"
         if (name.isBlank()) return "اكتب اسم الصنف الأول"
         val req = NewItemRequest.new(name, barcode, qty, sellPrice, buyPrice, place, extra)
@@ -704,6 +727,12 @@ class AppState(context: Context) {
      * كاشيرك بيستورده غير مكرر ويعتمده. يرجع null لو نجح، أو رسالة الخطأ.
      */
     suspend fun submitNewSupplier(name: String, phone: String, note: String): String? {
+        if (demo) {
+            if (name.isBlank()) return "اكتب اسم المورد الأول"
+            val req = NewSupplierRequest.new(name, phone, note)
+            newSuppliers = (listOf(req) + newSuppliers).sortedByDescending { it.createdAt }
+            return null
+        }
         val d = casherkDrive ?: return "ربط Odycash مش متظبط"
         if (name.isBlank()) return "اكتب اسم المورد الأول"
         val req = NewSupplierRequest.new(name, phone, note)
@@ -733,6 +762,7 @@ class AppState(context: Context) {
      * بتنزّل كل الملفات من درايف من الأول — مش بس اللي اتغيّر — عشان أي تأخير أو كاش قديم يتكسر.
      */
     suspend fun syncNowCasherk() {
+        if (demo) { casherkLastSyncMs = System.currentTimeMillis(); return }
         if (casherkSyncing) return
         casherkSyncing = true
         try {
@@ -763,6 +793,22 @@ class AppState(context: Context) {
      * الأسطر الفاضية (عدّ null) ما بتتبعتش. يرجع null لو نجح، أو رسالة الخطأ.
      */
     suspend fun submitStocktake(draft: StocktakeDraft): String? {
+        if (demo) {
+            val ls = draft.lines.filter { it.qty != null }.mapIndexed { i, l ->
+                StocktakeLine(
+                    lineId = (i + 1).toString(), itemId = l.itemId, name = l.name, barcode = l.barcode,
+                    countedQty = l.qty!!, perPack = l.perPack, note = "",
+                    unitWord = l.unitWord, scale = l.scale, scaleExplicit = l.scaleExplicit, countedAt = l.countedAt,
+                )
+            }
+            if (ls.isEmpty()) return "مفيش أصناف اتعدّت. سجّل عدد صنف واحد على الأقل قبل الإرسال."
+            val now = StocktakeCount.nowIso()
+            val base = StocktakeCount.newCount(draft.kind, draft.place, draft.name, draft.countedBy)
+            val count = base.copy(lines = ls, status = "submitted", submittedAt = now, updatedAt = now)
+            stocktakes = (listOf(count) + stocktakes).sortedByDescending { it.updatedAt }
+            saveStocktakeDraft(null)
+            return null
+        }
         val d = casherkDrive ?: return "ربط Odycash مش متظبط"
         val lines = draft.lines.filter { it.qty != null }.mapIndexed { i, l ->
             StocktakeLine(
@@ -822,6 +868,7 @@ class AppState(context: Context) {
      * المسح بيشيل الورقة بس وممنوع يلمس المخزون، حتى لو الورقة اتطبّقت قبل كده.
      */
     suspend fun deleteStocktake(count: StocktakeCount): String? {
+        if (demo) { stocktakes = stocktakes.filter { it.id != count.id }; return null }
         val d = casherkDrive ?: return "ربط Odycash مش متظبط"
         val fileId = count.driveId ?: return "مفيش ملف للورقة دي على درايف"
         val res = withContext(Dispatchers.IO) { runCatching { d.deleteFile(fileId) } }
@@ -880,6 +927,11 @@ class AppState(context: Context) {
      * التعديل بيقارن رقم المراجعة: لو الملف اتعدّل من جهاز تاني بيرفض ويحدّث بدل ما يكتب فوقه.
      */
     suspend fun savePurchaseOrder(po: PurchaseOrder): String? {
+        if (demo) {
+            val next = po.copy(updatedAt = PurchaseOrder.nowIso(), rev = po.rev + 1)
+            purchaseOrders = (listOf(next) + purchaseOrders.filter { it.id != next.id }).sortedByDescending { it.updatedAt }
+            return null
+        }
         val d = casherkDrive ?: return "ربط Odycash مش متظبط"
         val res = withContext(Dispatchers.IO) {
             runCatching {
@@ -933,6 +985,22 @@ class AppState(context: Context) {
         }
         val err = savePurchaseOrder(po)
         return if (err != null) false to err else true to "اتضاف «${item.name}» لمسودة التوريد (${po.lines.size} صنف)"
+    }
+
+    init {
+        if (demo) {
+            // نسخة المعاينة بتفتح على طول على بيانات تجريبية — مفيش شاشة ربط ولا تسجيل دخول.
+            casherk = DemoData.summary
+            heartbeat = DemoData.heartbeat
+            purchaseOrders = DemoData.orders
+            stocktakes = DemoData.counts
+            newItems = DemoData.itemRequests
+            newSuppliers = DemoData.supplierRequests
+            casherkConnected = true
+            casherkLastSyncMs = System.currentTimeMillis()
+            mode = "casherk"
+            showChooser = false
+        }
     }
 
 }

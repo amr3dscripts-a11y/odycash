@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("app.cash.paparazzi")
 }
 
 android {
@@ -18,6 +19,9 @@ android {
         versionCode = 20
         versionName = "1.0.19"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appLabel"] = "@string/app_name"
+        // false = التطبيق الحقيقي. true = نسخة المعاينة (داتا تجريبية، مفيش أي اتصال بجوجل).
+        buildConfigField("boolean", "DEMO_DATA", "false")
     }
 
     // توقيع نسخة Odycash: مفتاح الإصدار بس (مفيش مفتاح تجربة في مسار البناء).
@@ -36,6 +40,18 @@ android {
         debug {
             // نسخة التجربة بتتوقّع بمفتاح debug الافتراضي بتاع أندرويد (بيتولّد لوحده)،
             // عشان الـAPK يتثبّت على الموبايل. مفتاح الإصدار الحقيقي في release بس.
+        }
+        // نسخة المعاينة: نفس كود الإصدار بالظبط، بس بمعرّف تطبيق مختلف واسم مختلف،
+        // فبتتركب جنب التطبيق اللي على الموبايل ومش بتلمسه.
+        create("preview") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".preview"
+            versionNameSuffix = "-preview"
+            // build معاينة مش للنشر: توقيع debug
+            signingConfig = signingConfigs.getByName("debug")
+            manifestPlaceholders["appLabel"] = "اودي كاش معاينة"
+            buildConfigField("boolean", "DEMO_DATA", "true")
+            matchingFallbacks += listOf("release")
         }
         release {
             // التوقيع يُفعَّل لاحقاً: ضع keystore.properties بجانب هذا الملف بالشكل:
@@ -103,4 +119,6 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
+    // لقطات الشاشة من نفس كود الواجهة على ماكينة البناء (بدون جهاز)
+    testImplementation("app.cash.paparazzi:paparazzi:1.3.5")
 }
