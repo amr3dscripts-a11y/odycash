@@ -31,7 +31,10 @@ jobs:
         env:
           CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID || secrets.CASHERK }}
           CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET || secrets.CASHERK2 }}
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest --no-daemon
+          echo "=== عدد الاختبارات من XML ==="
           find app/build/test-results -name 'TEST-*.xml' -print0 2>/dev/null | xargs -0 -r grep -h -o 'tests="[0-9]*"' | grep -o '[0-9]*' | awk '{s+=$1} END {print "TOTAL_TESTS="s+0}'
 
       # مفتاح التوقيع بييجي من الأسرار، بيتكتب في المسار الافتراضي اللي build.gradle بيقراه،
