@@ -2,7 +2,7 @@ name: Build Android APK
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'wip/design-1.0.24' ]
     paths: [ 'android/**', '.github/workflows/android.yml' ]
   workflow_dispatch:
 
@@ -33,14 +33,42 @@ jobs:
           CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      - name: Build debug APK
+      # مفتاح التوقيع بييجي من الأسرار، بيتكتب في المسار الافتراضي اللي build.gradle بيقراه،
+      # وبيتمسح بعد البناء. مفيش أي طباعة لمحتواه أو لكلمة السر.
+      - name: فك مفتاح التوقيع
+        env:
+          KS_B64: ${{ secrets.ODYCASH_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ODYCASH_STORE_PASS }}
+        run: |
+          set -e
+          if [ -z "$KS_B64" ]; then echo "مفتاح التوقيع مش متظبط في الأسرار"; exit 1; fi
+          printf '%s' "$KS_B64" | base64 -d > odycash-release.jks
+          chmod 600 odycash-release.jks
+          echo "عدد مفاتيح المخزن: $(keytool -list -keystore odycash-release.jks -storepass "$KS_PASS" | grep -c 'odycash')"
+
+      - name: بناء APK موقّع (release)
         env:
           CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
           CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
-        run: ./gradlew :app:assembleDebug --no-daemon
+          ODYCASH_STORE_PASS: ${{ secrets.ODYCASH_STORE_PASS }}
+          ODYCASH_KEY_ALIAS: ${{ secrets.ODYCASH_KEY_ALIAS }}
+          ODYCASH_KEY_PASS: ${{ secrets.ODYCASH_KEY_PASS }}
+        run: ./gradlew :app:assembleRelease --no-daemon
+
+      - name: بصمة شهادة الـAPK
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "apk=$APK"
+          unzip -l "$APK" | tail -2
+          keytool -printcert -jarfile "$APK" | grep -E "Owner|SHA256|Valid" || true
+
+      - name: امسح المفتاح
+        if: always()
+        run: rm -f odycash-release.jks
 
       - uses: actions/upload-artifact@v4
         with:
-          name: odycash-debug
-          path: android/app/build/outputs/apk/debug/*.apk
+          name: odycash-release
+          path: android/app/build/outputs/apk/release/*.apk
           retention-days: 7
