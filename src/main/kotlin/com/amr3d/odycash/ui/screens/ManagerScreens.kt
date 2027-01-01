@@ -65,7 +65,9 @@ fun SummaryScreen(model: AppModel) {
     val start = Ledger.startOfDay(System.currentTimeMillis())
     val today = d.invoices.filter { it.at >= start }
     val live = today.filter { !it.voided }
-    val low = d.items.count { it.minMilli > 0 && it.qtyMilli <= it.minMilli }
+    // نفس تعريف البادج في شاشة المخزون بالظبط (isOut / isLow في Inventory.kt)
+    val out = d.items.count { it.isOut }
+    val low = d.items.count { it.isLow }
     val stockCost = d.items.sumOf { (it.qtyMilli + it.warehouseMilli) * it.cost / 1000 }
     ScreenBox("ملخص المدير") {
         ErrorLine(model)
@@ -88,7 +90,9 @@ fun SummaryScreen(model: AppModel) {
         CardBox {
             Text("المخزون والمتابعة", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                Stat("قيمة البضاعة (بالتكلفة)", Money.fmt(stockCost)); Stat("أصناف ناقصة", low.toString(), warn = low > 0)
+                Stat("قيمة البضاعة (بالتكلفة)", Money.fmt(stockCost))
+                Stat("خلص (في المحل)", out.toString(), warn = out > 0)
+                Stat("قرب يخلص (في المحل)", low.toString(), warn = low > 0)
                 Stat("أصناف من الموبايل مستنية", d.inbox.size.toString(), warn = d.inbox.isNotEmpty()); Stat("فواتير معلّقة", d.held.size.toString())
             }
         }

@@ -45,7 +45,12 @@ fun StockScreen(activity: BusinessType, model: AppModel) {
                     Text(Money.fmt(sv.profit), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary) }
             }
         }
-        Text("${model.data.items.size} صنف" + model.data.items.count { it.qtyMilli <= 0 }.let { if (it > 0) " - $it خلصوا" else "" }, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            "${model.data.items.size} صنف" +
+                model.data.items.count { it.isOut }.let { if (it > 0) " - $it خلصوا" else "" } +
+                model.data.items.count { it.isLow }.let { if (it > 0) " - $it قرب يخلص" else "" },
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Card(Modifier.weight(1f).fillMaxWidth(), shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
             Column(Modifier.padding(12.dp)) {
                 val heads = listOf("الصنف" to 3f, "المجموعة" to 2f, "الباركود" to 2f, (if (wh) "رصيد المحل" else "الرصيد") to 2.4f) +
@@ -54,7 +59,7 @@ fun StockScreen(activity: BusinessType, model: AppModel) {
                 HorizontalDivider()
                 if (list.isEmpty()) Text(if (model.data.items.isEmpty()) "مفيش أصناف لسه. دوس + صنف جديد." else "مفيش نتيجة.", Modifier.padding(16.dp))
                 LazyColumn { items(list, key = { it.id }) { i ->
-                    val out = i.qtyMilli <= 0; val low = !out && i.qtyMilli <= i.minMilli
+                    val out = i.isOut; val low = i.isLow
                     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(i.name, Modifier.weight(3f), fontWeight = FontWeight.Bold)
                         Text(i.group, Modifier.weight(2f)); Text(i.barcode, Modifier.weight(2f))

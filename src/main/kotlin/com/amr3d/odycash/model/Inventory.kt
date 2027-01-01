@@ -18,6 +18,19 @@ data class StockItem(
     val plu: String = "",
 )
 
+/**
+ * خلص فعلًا: رصيد المحل صفر أو أقل.
+ * (رصيد المخزن مش داخل هنا — ده قرار منفصل لسه مستني رد عمرو.)
+ */
+val StockItem.isOut: Boolean get() = qtyMilli <= 0
+
+/**
+ * قرب يخلص: لسه فيه رصيد، **وفيه حد أدنى متسجّل**، والرصيد ≤ الحد.
+ * قبل كده العدّاد فوق كان بيستخدم شرط تاني (min>0 && qty<=min) فكان بيخلط اللي خلص
+ * باللي قرب يخلص، وكان بيطنّش الأصناف اللي خلصت ومفيهاش حد أدنى — فكان بيقول ٣ وفيه ٦.
+ */
+val StockItem.isLow: Boolean get() = !isOut && minMilli > 0 && qtyMilli <= minMilli
+
 @Serializable
 data class Supplier(val id: String, val name: String, val phone: String = "", val owed: Long = 0)
 @Serializable

@@ -100,7 +100,7 @@ fun SupplyOrdersScreen(model: AppModel) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(supplier, { supplier = it }, label = { Text("اسم المورد") }, singleLine = true, modifier = Modifier.weight(1f))
                 OutlinedButton({
-                    model.data.items.filter { it.minMilli > 0 && it.qtyMilli <= it.minMilli }.forEach { i -> if (lines.none { it.first == i.id }) lines.add(i.id to Inv.text((i.minMilli * 2 - i.qtyMilli).coerceAtLeast(1000), 3)) }
+                    model.data.items.filter { it.isOut || it.isLow }.forEach { i -> if (lines.none { it.first == i.id }) lines.add(i.id to Inv.text((i.minMilli * 2 - i.qtyMilli).coerceAtLeast(1000), 3)) }
                 }) { Text("اقترح من النواقص") }
             }
             ItemSearch(model, "ضيف صنف للطلب") { i -> if (lines.none { it.first == i.id }) lines.add(i.id to "1") }
