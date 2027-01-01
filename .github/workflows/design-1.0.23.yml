@@ -1,0 +1,55 @@
+name: Design 1.0.23 (tests + paparazzi + debug apk)
+
+# التحقق من شكل التطبيق الجديد على أساس 1.0.22 (e667350).
+# مفيش نشر ومفيش release ومفيش لمس للـmain. الـAPK هنا debug بتاع التطبيق الحقيقي (مفيش preview buildType).
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'wip/design-1.0.23'
+    paths:
+      - 'android/**'
+      - '.github/workflows/design-1.0.23.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: قبول تراخيص Android SDK
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+      - name: ١) اختبارات الوحدة (:app:testDebugUnitTest)
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace 2>&1 | tee unit-tests.log
+          echo "=== نتيجة الاختبارات من XML"
+          grep -h "<testsuite " app/build/test-results/testDebugUnitTest/*.xml || true
+      - name: ٢) لقطات Paparazzi
+        run: |
+          set -o pipefail
+          ./gradlew :app:recordPaparazziDebug --no-daemon --stacktrace 2>&1 | tee paparazzi.log
+      - name: ٣) بناء APK (debug)
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee assemble.log
+      - name: ارفع اللقطات والـAPK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: design-1.0.23-artifacts
+          path: |
+            android/app/src/test/snapshots/images/*.png
+            android/app/build/outputs/apk/debug/*.apk
+            android/unit-tests.log
+            android/paparazzi.log
+            android/assemble.log
+          if-no-files-found: warn
