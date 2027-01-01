@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.odycash.app.AppState
+import com.odycash.app.R
 import com.odycash.app.core.Calc
 import kotlinx.coroutines.launch
 
@@ -116,6 +117,25 @@ internal fun AccountPage(state: AppState, onBack: () -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        if (state.demo) {
+            // نسخة المعاينة: مفيش ربط بحساب، ومفيش أي طلب صلاحيات — بس توضيح.
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(WarnAmber.copy(alpha = 0.14f))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MIcon(R.drawable.ms_info, 20.dp, WarnAmber)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("نسخة معاينة ببيانات تجريبية", fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = WarnAmber)
+                    Text(
+                        "الشاشة دي في التطبيق الحقيقي بتربط حساب جوجل عشان تنزّل بيانات المحل. في نسخة المعاينة الربط متوقف، ومفيش أي قراءة أو كتابة على درايف.",
+                        fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("رجوع", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.weight(1f))
