@@ -29,8 +29,8 @@ jobs:
 
       - name: Run unit tests
         env:
-          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
-          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID || secrets.CASHERK }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET || secrets.CASHERK2 }}
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
       # مفتاح التوقيع بييجي من الأسرار، بيتكتب في المسار الافتراضي اللي build.gradle بيقراه،
@@ -48,8 +48,8 @@ jobs:
 
       - name: بناء APK موقّع (release)
         env:
-          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
-          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID || secrets.CASHERK }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET || secrets.CASHERK2 }}
           ODYCASH_STORE_PASS: ${{ secrets.ODYCASH_STORE_PASS }}
           ODYCASH_KEY_ALIAS: ${{ secrets.ODYCASH_KEY_ALIAS }}
           ODYCASH_KEY_PASS: ${{ secrets.ODYCASH_KEY_PASS }}
