@@ -97,9 +97,9 @@ class V2ScreensPaparazziTest {
     @Composable
     private fun More() = FullScreen(V2Tab.MORE) {
         MoreV2(
-            accountTitle = "نسخة معاينة",
-            accountSub = "بيانات تجريبية — مفيش أي اتصال بجوجل",
-            versionText = "الإصدار 1.0.22",
+            accountTitle = "amr@odycash.app",
+            accountSub = "مربوط بحساب جوجل",
+            versionText = "الإصدار 1.0.25",
             reviewCount = reviewN,
             onAccount = {},
             onRoute = {},

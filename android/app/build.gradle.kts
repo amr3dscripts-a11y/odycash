@@ -5,6 +5,7 @@ plugins {
     id("com.android.application")
     kotlin("android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("app.cash.paparazzi")
 }
 
 android {
@@ -15,8 +16,8 @@ android {
         applicationId = "com.odycash.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 23
-        versionName = "1.0.22"
+        versionCode = 26
+        versionName = "1.0.25"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -101,6 +102,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation(kotlin("test"))
+    testImplementation("app.cash.paparazzi:paparazzi:1.3.5")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20231013")
 }

@@ -1,14 +1,17 @@
-name: Build Android APK
+name: Build Android APK (signed release + screenshots)
 
+# اختبارات + لقطات + APK release موقّع بمفتاح ثابت + نتايج الاختبارات XML.
+# مفيش نشر ومفيش release على GitHub.
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'wip/design-1.0.25' ]
     paths: [ 'android/**', '.github/workflows/android.yml' ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: android
@@ -21,26 +24,64 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          build-root-directory: android
 
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Run unit tests
+      - name: ١) اختبارات الوحدة
         env:
-          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
-          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID || secrets.CASHERK }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET || secrets.CASHERK2 }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:testDebugUnitTest --no-daemon 2>&1 | tee unit-tests.log
+          echo "=== عدد الاختبارات من XML ==="
+          find app/build/test-results -name 'TEST-*.xml' -print0 2>/dev/null | xargs -0 -r grep -h -o 'tests="[0-9]*"' | grep -o '[0-9]*' | awk '{s+=$1} END {print "TOTAL_TESTS="s+0}'
 
-      - name: Build debug APK
+      - name: ٢) لقطات Paparazzi
+        run: |
+          set -o pipefail
+          ./gradlew :app:recordPaparazziDebug --no-daemon 2>&1 | tee paparazzi.log
+
+      # مفتاح التوقيع من الأسرار → المسار الافتراضي اللي build.gradle بيقراه، وبيتمسح بعد البناء.
+      - name: فك مفتاح التوقيع
         env:
-          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID }}
-          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET }}
-        run: ./gradlew :app:assembleDebug --no-daemon
+          KS_B64: ${{ secrets.ODYCASH_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.ODYCASH_STORE_PASS }}
+        run: |
+          set -e
+          if [ -z "$KS_B64" ]; then echo "مفتاح التوقيع مش متظبط في الأسرار"; exit 1; fi
+          printf '%s' "$KS_B64" | base64 -d > odycash-release.jks
+          chmod 600 odycash-release.jks
+          echo "عدد مفاتيح المخزن: $(keytool -list -keystore odycash-release.jks -storepass "$KS_PASS" | grep -c 'odycash')"
+
+      - name: ٣) بناء APK موقّع (release)
+        env:
+          CASHERK_CLIENT_ID: ${{ secrets.CASHERK_CLIENT_ID || secrets.CASHERK }}
+          CASHERK_CLIENT_SECRET: ${{ secrets.CASHERK_CLIENT_SECRET || secrets.CASHERK2 }}
+          ODYCASH_STORE_PASS: ${{ secrets.ODYCASH_STORE_PASS }}
+          ODYCASH_KEY_ALIAS: ${{ secrets.ODYCASH_KEY_ALIAS }}
+          ODYCASH_KEY_PASS: ${{ secrets.ODYCASH_KEY_PASS }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleRelease --no-daemon 2>&1 | tee assemble.log
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "apk=$APK"
+          ls -l "$APK"
+
+      - name: امسح المفتاح
+        if: always()
+        run: rm -f odycash-release.jks
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: odycash-debug
-          path: android/app/build/outputs/apk/debug/*.apk
-          retention-days: 7
+          name: design-1.0.25-artifacts
+          path: |
+            android/app/src/test/snapshots/images/*.png
+            android/app/build/test-results/**/*.xml
+            android/app/build/outputs/apk/release/*.apk
+            android/unit-tests.log
+            android/paparazzi.log
+            android/assemble.log
+          if-no-files-found: warn
